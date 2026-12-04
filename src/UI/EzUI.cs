@@ -1,0 +1,364 @@
+// EZPZExtension, Copyright (C) 2026 Mississipiensis
+// SPDX-License-Identifier: GPL-3.0-only. See LICENSE and NOTICE.md.
+
+using System;
+using System.Collections.Generic;
+using Oxide.Core;
+using Oxide.Core.Plugins;
+using Oxide.Game.Rust.Libraries;
+
+namespace EZPZ.UI
+{
+    // Sends containers to players.
+    public static class EzUI
+    {
+        // Builds the window's JSON and sends it in one AddUI call. Callbacks on the window are
+        // registered for this player only, so another player can't trigger them. Calls from other
+        // threads are moved to the next server frame, because the game only sends from the main thread.
+        public static void Show(BasePlayer player, BaseContainer container, bool registerCallbacks = true)
+        {
+            if (container == null || player == null) return;
+            if (!MainThread.IsCurrent)
+            {
+                Interface.Oxide.NextTick(() => Show(player, container, registerCallbacks));
+                return;
+            }
+            if (player.net?.connection == null) return;
+            BaseContainer root = container.Root ?? container;
+            if (registerCallbacks && root.Callbacks != null)
+                CommandCallbackHandler.Register(player.userID, root.Name, root.DestroyFirst, root.Callbacks);
+            Send(player, "AddUI", ToJson(root));
+        }
+
+        public static void Show(IEnumerable<BasePlayer> players, BaseContainer container)
+        {
+            if (players == null || container == null) return;
+            if (!MainThread.IsCurrent)
+            {
+                List<BasePlayer> copy = new List<BasePlayer>(players);
+                Interface.Oxide.NextTick(() => Show(copy, container));
+                return;
+            }
+            string json = null;
+            BaseContainer root = container.Root ?? container;
+            foreach (BasePlayer player in players)
+            {
+                if (player?.net?.connection == null) continue;
+                if (root.Callbacks != null) CommandCallbackHandler.Register(player.userID, root.Name, root.DestroyFirst, root.Callbacks);
+                Send(player, "AddUI", json ??= ToJson(root));
+            }
+        }
+
+        // Closes a window. When the name is a window that was shown with callbacks, those callbacks
+        // are forgotten too, so closed windows don't pile up callbacks over a long wipe.
+        public static void Destroy(BasePlayer player, string name)
+        {
+            if (player == null || string.IsNullOrEmpty(name)) return;
+            if (!MainThread.IsCurrent)
+            {
+                Interface.Oxide.NextTick(() => Destroy(player, name));
+                return;
+            }
+            CommandCallbackHandler.ForgetWindow(player.userID, name);
+            if (player.net?.connection == null) return;
+            Send(player, "DestroyUI", name);
+        }
+
+        public static void Destroy(BasePlayer player, BaseContainer container)
+        {
+            if (container != null) Destroy(player, container.Name);
+        }
+
+        // Safe to call from any thread.
+        public static string ToJson(BaseContainer container)
+        {
+            if (container == null) return "[]";
+            BaseContainer root = container.Root ?? container;
+            Json json = Json.Rent();
+            json.BeginArray();
+            List<BaseContainer> elements = root.Elements;
+            if (elements != null)
+                for (int i = 0; i < elements.Count; i++) elements[i].Write(json);
+            else
+                root.Write(json);
+            json.EndArray();
+            return json.ToStringAndReturn();
+        }
+
+        private static void Send(BasePlayer player, string function, string payload)
+        {
+            CommunityEntity.ServerInstance?.ClientRPC(RpcTarget.Player(function, player.net.connection), payload);
+        }
+    }
+
+    // Knows which thread is the server's main thread. The extension records it when Oxide loads it.
+    internal static class MainThread
+    {
+        private static int _id = -1;
+
+        internal static void Capture() => _id = System.Threading.Thread.CurrentThread.ManagedThreadId;
+
+        internal static bool IsCurrent => _id < 0 || System.Threading.Thread.CurrentThread.ManagedThreadId == _id;
+    }
+
+    // Routes button and input field clicks back into plugin code. Each plugin gets one console
+    // command, "<plugin>.callback", and the first argument names the callback to run. Callbacks are
+    // kept per player, so a player can only run callbacks from windows they were actually shown.
+    //
+    // Nothing is kept longer than it is useful: a window shown again with DestroyExisting replaces
+    // that window's old callbacks, destroying it with EzUI.Destroy forgets them, and players who
+    // have left are dropped every minute.
+    public class CommandCallbackHandler
+    {
+        // The longest callback name a client may send. Longer ones can't have been registered.
+        private const int MaxNameLength = 128;
+        private const int PruneIntervalMs = 60000;
+
+        private sealed class Entry
+        {
+            public Action<ConsoleSystem.Arg> Action;
+            public string Window;
+        }
+
+        private sealed class PlayerCallbacks
+        {
+            public readonly Dictionary<string, Entry> ByName = new Dictionary<string, Entry>(StringComparer.Ordinal);
+            public readonly Dictionary<string, List<string>> ByWindow = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        }
+
+        // Everything one plugin holds. A plugin may create more than one handler; they all share it.
+        private sealed class Store
+        {
+            public readonly Dictionary<ulong, PlayerCallbacks> Players = new Dictionary<ulong, PlayerCallbacks>();
+            public int ShowStamp;
+        }
+
+        private static readonly Dictionary<Plugin, CommandCallbackHandler> ByPlugin = new Dictionary<Plugin, CommandCallbackHandler>();
+        private static int _showStamp;
+        private static int _lastPrune = Environment.TickCount;
+
+        private readonly Store _store;
+        private readonly Plugin _plugin;
+        private readonly string _prefix;
+
+        public CommandCallbackHandler(Plugin plugin)
+        {
+            _plugin = plugin ?? throw new ArgumentNullException(nameof(plugin), "CommandCallbackHandler needs the plugin that owns it; pass this.");
+            string command = plugin.Name.ToLowerInvariant() + ".callback";
+            _prefix = command + " ";
+            if (ByPlugin.TryGetValue(plugin, out CommandCallbackHandler first))
+            {
+                _store = first._store;
+                return;
+            }
+            _store = new Store();
+            ByPlugin[plugin] = this;
+            AddConsoleCommand(command, plugin, OnCommand);
+            plugin.OnRemovedFromManager?.Add((p, manager) =>
+            {
+                _store.Players.Clear();
+                ByPlugin.Remove(p);
+            });
+        }
+
+        // Oxide's three argument AddConsoleCommand. Hosts that only offer a longer overload with
+        // optional parameters (Carbon) get that one, called with its defaults.
+        private static void AddConsoleCommand(string command, Plugin plugin, Func<ConsoleSystem.Arg, bool> callback)
+        {
+            Command library = Interface.Oxide.GetLibrary<Command>();
+            if (library == null) return;
+            try
+            {
+                AddConsoleCommandDirect(library, command, plugin, callback);
+                return;
+            }
+            catch (MissingMethodException) { }
+
+            foreach (System.Reflection.MethodInfo method in library.GetType().GetMethods())
+            {
+                if (method.Name != "AddConsoleCommand") continue;
+                System.Reflection.ParameterInfo[] parameters = method.GetParameters();
+                if (parameters.Length < 3 || parameters[0].ParameterType != typeof(string) || !parameters[1].ParameterType.IsInstanceOfType(plugin)
+                    || parameters[2].ParameterType != typeof(Func<ConsoleSystem.Arg, bool>)) continue;
+                object[] args = new object[parameters.Length];
+                args[0] = command;
+                args[1] = plugin;
+                args[2] = callback;
+                for (int i = 3; i < parameters.Length; i++)
+                {
+                    Type type = parameters[i].ParameterType;
+                    args[i] = parameters[i].HasDefaultValue ? parameters[i].DefaultValue : type.IsValueType ? Activator.CreateInstance(type) : null;
+                }
+                method.Invoke(library, args);
+                return;
+            }
+            Interface.Oxide.LogError("[{0}] Couldn't register the console command {1}; this Oxide host has no AddConsoleCommand that takes a callback, so its UI buttons won't respond.", plugin.Name, command);
+        }
+
+        // Kept separate so a host without this overload fails here, where it can be caught.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void AddConsoleCommandDirect(Command library, string command, Plugin plugin, Func<ConsoleSystem.Arg, bool> callback)
+            => library.AddConsoleCommand(command, plugin, callback);
+
+        internal string CommandFor(string name) => _prefix + name + " ";
+
+        // Callback names travel as one console argument, so anything but letters, digits, '.', '_'
+        // and '-' is dropped. Spaces or brackets in a name (from a file or player name) would
+        // otherwise split or garble the command. A name with nothing usable left gets a random one.
+        internal static string Clean(string name)
+        {
+            for (int i = 0; i < name.Length; i++)
+                if (!IsSafe(name[i])) return Strip(name);
+            return name.Length > MaxNameLength ? name.Substring(0, MaxNameLength) : name;
+        }
+
+        private static bool IsSafe(char c) => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-';
+
+        private static string Strip(string name)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder(Math.Min(name.Length, MaxNameLength));
+            foreach (char c in name)
+                if (IsSafe(c) && sb.Length < MaxNameLength) sb.Append(c);
+            return sb.Length > 0 ? sb.ToString() : BaseContainer.NewName();
+        }
+
+        public void RegisterCommand(BasePlayer player, string name, Action<ConsoleSystem.Arg> callback)
+        {
+            if (player == null || string.IsNullOrEmpty(name)) return;
+            if (!MainThread.IsCurrent)
+            {
+                Interface.Oxide.NextTick(() => RegisterCommand(player, name, callback));
+                return;
+            }
+            Set(_store, player.userID, Clean(name), callback, null);
+        }
+
+        public void RegisterSecureCommand(BasePlayer player, string name, Action<ConsoleSystem.Arg> callback) => RegisterCommand(player, name, callback);
+
+        // Forgets every callback this plugin holds for a player, for example when they disconnect.
+        public void Clear(ulong playerId)
+        {
+            if (!MainThread.IsCurrent)
+            {
+                Interface.Oxide.NextTick(() => Clear(playerId));
+                return;
+            }
+            _store.Players.Remove(playerId);
+        }
+
+        // How many callbacks this plugin holds, over all players.
+        public int Count
+        {
+            get
+            {
+                int count = 0;
+                foreach (PlayerCallbacks callbacks in _store.Players.Values) count += callbacks.ByName.Count;
+                return count;
+            }
+        }
+
+        // replacesWindow is true when the client drops the old copy of the window first, so its old
+        // callbacks can't be clicked any more. Without it the old buttons may still be on screen.
+        internal static void Register(ulong playerId, string window, bool replacesWindow, List<PendingCallback> callbacks)
+        {
+            PruneIfDue();
+            int stamp = ++_showStamp;
+            for (int i = 0; i < callbacks.Count; i++)
+            {
+                CommandCallbackHandler handler = callbacks[i].Handler;
+                if (handler == null) continue;
+                Store store = handler._store;
+                // The first callback of each plugin in this window drops what the window had before.
+                if (replacesWindow && store.ShowStamp != stamp)
+                {
+                    store.ShowStamp = stamp;
+                    if (store.Players.TryGetValue(playerId, out PlayerCallbacks old)) Forget(old, window);
+                }
+                Set(store, playerId, callbacks[i].Name, callbacks[i].Action, window);
+            }
+        }
+
+        internal static void ForgetWindow(ulong playerId, string window)
+        {
+            if (ByPlugin.Count == 0) return;
+            foreach (CommandCallbackHandler handler in ByPlugin.Values)
+                if (handler._store.Players.TryGetValue(playerId, out PlayerCallbacks callbacks)) Forget(callbacks, window);
+        }
+
+        private static void Forget(PlayerCallbacks callbacks, string window)
+        {
+            if (window == null || !callbacks.ByWindow.TryGetValue(window, out List<string> names)) return;
+            for (int i = 0; i < names.Count; i++)
+                if (callbacks.ByName.TryGetValue(names[i], out Entry entry) && entry.Window == window) callbacks.ByName.Remove(names[i]);
+            callbacks.ByWindow.Remove(window);
+        }
+
+        private static void Set(Store store, ulong playerId, string name, Action<ConsoleSystem.Arg> action, string window)
+        {
+            if (!store.Players.TryGetValue(playerId, out PlayerCallbacks callbacks))
+                store.Players[playerId] = callbacks = new PlayerCallbacks();
+            if (callbacks.ByName.TryGetValue(name, out Entry entry))
+            {
+                entry.Action = action;
+                // Already listed under this window, so the list doesn't grow on every refresh.
+                if (entry.Window == window) return;
+                entry.Window = window;
+            }
+            else
+            {
+                callbacks.ByName[name] = new Entry { Action = action, Window = window };
+            }
+            if (window == null) return;
+            if (!callbacks.ByWindow.TryGetValue(window, out List<string> names))
+                callbacks.ByWindow[window] = names = new List<string>();
+            names.Add(name);
+        }
+
+        // Drops the callbacks of players who are no longer connected, at most once a minute.
+        private static void PruneIfDue()
+        {
+            int now = Environment.TickCount;
+            if (unchecked(now - _lastPrune) < PruneIntervalMs) return;
+            _lastPrune = now;
+            Prune();
+        }
+
+        internal static void Prune()
+        {
+            if (ByPlugin.Count == 0) return;
+            HashSet<ulong> connected = new HashSet<ulong>();
+            foreach (BasePlayer player in BasePlayer.activePlayerList)
+                if (player != null && player.net?.connection != null) connected.Add(player.userID);
+            List<ulong> gone = null;
+            foreach (CommandCallbackHandler handler in ByPlugin.Values)
+            {
+                Dictionary<ulong, PlayerCallbacks> players = handler._store.Players;
+                if (players.Count == 0) continue;
+                foreach (ulong id in players.Keys)
+                    if (!connected.Contains(id)) (gone ??= new List<ulong>()).Add(id);
+                if (gone == null) continue;
+                foreach (ulong id in gone) players.Remove(id);
+                gone.Clear();
+            }
+        }
+
+        private bool OnCommand(ConsoleSystem.Arg arg)
+        {
+            BasePlayer player = arg?.Connection?.player as BasePlayer;
+            if (player == null) return true;
+            string name = arg.GetString(0);
+            if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength) return true;
+            if (!_store.Players.TryGetValue(player.userID, out PlayerCallbacks callbacks)) return true;
+            if (!callbacks.ByName.TryGetValue(name, out Entry entry) || entry.Action == null) return true;
+            try
+            {
+                entry.Action(arg);
+            }
+            catch (Exception ex)
+            {
+                Interface.Oxide.LogException($"[{_plugin.Name}] UI callback '{name}' failed", ex);
+            }
+            return true;
+        }
+    }
+}

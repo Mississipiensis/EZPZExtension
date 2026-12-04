@@ -1,0 +1,89 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    One codebase, two engines.
+      Unity (default):  dotnet build -c Release
+      Ferrite:          dotnet build -c Release -p:Engine=Ferrite   (needs the .NET 11 SDK)
+    Both produce Oxide.Ext.EZPZ.dll. Set RustManaged and OxideManaged first; Directory.Build.props explains them.
+  -->
+  <PropertyGroup>
+    <AssemblyName>Oxide.Ext.EZPZ</AssemblyName>
+    <RootNamespace>EZPZ</RootNamespace>
+    <Version>1.0.5</Version>
+    <Authors>Mississipiensis</Authors>
+    <Product>EZPZExtension</Product>
+    <Description>UI framework and plugin toolkit for Oxide and Carbon.</Description>
+    <Copyright>Copyright (C) 2026 Mississipiensis</Copyright>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <DebugType>embedded</DebugType>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(BuildRoot)'))=EZPZExtension\build,$(MSBuildProjectDirectory)=EZPZExtension</PathMap>
+    <NoWarn>$(NoWarn);CS1591;MSB3277</NoWarn>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Engine)' == 'Unity'">
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <!-- Compile against the framework the game actually ships, not the generic reference pack. -->
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <NoCompilerStandardLib>true</NoCompilerStandardLib>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Engine)' == 'Ferrite'">
+    <TargetFramework>net11.0</TargetFramework>
+    <DefineConstants>$(DefineConstants);FERRITE</DefineConstants>
+  </PropertyGroup>
+
+  <Target Name="CheckReferencePaths" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(RustManaged)' == '' or !Exists('$(RustManaged)Assembly-CSharp.dll')" Text="RustManaged must point at the folder with Assembly-CSharp.dll for $(Engine) (RustDedicated_Data/Managed on Unity, the server's bin folder on Ferrite), ending in a slash. Set it in Directory.Build.props.user or with -p:RustManaged=path/. It is now '$(RustManaged)'." />
+    <Error Condition="'$(OxideManaged)' == '' or !Exists('$(OxideManaged)Oxide.CSharp.dll')" Text="OxideManaged must point at the folder with the Unity build of Oxide.Core.dll, Oxide.CSharp.dll and Oxide.Rust.dll (both engines use it), ending in a slash. Set it in Directory.Build.props.user or with -p:OxideManaged=path/. It is now '$(OxideManaged)'." />
+  </Target>
+
+  <ItemGroup Condition="'$(Engine)' == 'Unity'">
+    <Reference Include="$(RustManaged)mscorlib.dll" Private="false" />
+    <Reference Include="$(RustManaged)netstandard.dll" Private="false" />
+    <Reference Include="$(RustManaged)System*.dll" Exclude="$(RustManaged)System.Collections.Immutable.dll;$(RustManaged)System.Reflection.Metadata.dll" Private="false" />
+    <Reference Include="$(RustManaged)UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="$(RustManaged)UnityEngine.UI.dll" Private="false" />
+    <Reference Include="$(RustManaged)UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="$(RustManaged)UnityEngine.UnityWebRequestModule.dll" Private="false" />
+    <Reference Include="$(OxideManaged)Oxide.Unity.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(Engine)' == 'Ferrite'">
+    <Reference Include="$(RustManaged)Ferrite.Engine.dll" Private="false" />
+    <Reference Include="$(RustManaged)Ferrite.Engine.Math.dll" Private="false" />
+    <Reference Include="$(RustManaged)Ferrite.Host.dll" Private="false" />
+    <Reference Include="$(RustManaged)Ferrite.Stubs.dll" Private="false" />
+    <Reference Include="$(RustManaged)Ferrite.Stubs.UGui.dll" Private="false" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(Engine)' == 'Ferrite' and '$(CarbonManaged)' != ''">
+    <DefineConstants>$(DefineConstants);CARBON</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(Engine)' == 'Ferrite' and '$(CarbonManaged)' != ''">
+    <Reference Include="$(CarbonManaged)Carbon.SDK.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(RustManaged)Assembly-CSharp.dll" Private="false" />
+    <Reference Include="$(RustManaged)Facepunch.Console.dll" Private="false" />
+    <Reference Include="$(RustManaged)Facepunch.Network.dll" Private="false" />
+    <Reference Include="$(RustManaged)Facepunch.System.dll" Private="false" />
+    <Reference Include="$(RustManaged)Facepunch.UnityEngine.dll" Private="false" />
+    <Reference Include="$(RustManaged)Rust.Global.dll" Private="false" />
+    <Reference Include="$(RustManaged)Rust.Data.dll" Private="false" />
+    <Reference Include="$(RustManaged)Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(OxideManaged)Oxide.Core.dll" Private="false" />
+    <Reference Include="$(OxideManaged)Oxide.CSharp.dll" Private="false" />
+    <Reference Include="$(OxideManaged)Oxide.Rust.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Remove="build/**;tools/**;updater/**" />
+    <None Remove="build/**;tools/**" />
+  </ItemGroup>
+</Project>
