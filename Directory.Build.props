@@ -1,0 +1,23 @@
+<Project>
+  <!--
+    Machine specific paths go in Directory.Build.props.user next to this file (it is not tracked),
+    or on the command line with -p:Name=Value.
+
+      RustManaged    Folder with Assembly-CSharp.dll: RustDedicated_Data/Managed on Unity, the server's bin folder on Ferrite.
+      OxideManaged   Folder with the Unity build of Oxide.Core.dll, Oxide.CSharp.dll and Oxide.Rust.dll.
+                     Both engines compile against these, so the extension binds to the members every Oxide host provides.
+      CarbonManaged  Ferrite only, optional: Carbon's managed folder (carbon/managed), so the build can load on Carbon too.
+      BuildRoot      Where bin and obj go. Defaults to ./build.
+  -->
+  <PropertyGroup>
+    <Engine Condition="'$(Engine)' == ''">Unity</Engine>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.props.user" Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.props.user')" />
+
+  <PropertyGroup>
+    <BuildRoot Condition="'$(BuildRoot)' == ''">$(MSBuildThisFileDirectory)build</BuildRoot>
+    <BaseOutputPath>$(BuildRoot)\bin\$(Engine)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(BuildRoot)\obj\$(Engine)\</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
