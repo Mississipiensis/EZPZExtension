@@ -6,6 +6,11 @@ using System.Collections.Generic;
 using System.Text;
 using Oxide.Core;
 using Oxide.Core.Plugins;
+#if FERRITE
+using Ferrite;
+#else
+using UnityEngine;
+#endif
 
 namespace EZPZ.UI
 {
@@ -71,8 +76,19 @@ namespace EZPZ.UI
         [HookMethod("OnPlayerDisconnected")]
         private void OnPlayerDisconnected(BasePlayer player, string reason)
         {
-            if (player != null) UiDebug.Forget(player.userID);
+            if (player == null) return;
+            UiDebug.Forget(player.userID);
+            EzVitals.Forget(player.userID);
         }
+
+        // The game's reports of CUI drag and drop, passed to the plugins that asked (see CommandCallbackHandler.OnDrag).
+        [HookMethod("OnCuiDraggableDrag")]
+        private void OnCuiDraggableDrag(BasePlayer player, string name, Vector3 position, CommunityEntity.DraggablePositionSendType type)
+            => DragEvents.Moved(player, name, position, (int)type);
+
+        [HookMethod("OnCuiDraggableDrop")]
+        private void OnCuiDraggableDrop(BasePlayer player, string dragged, string draggedSlot, string swapped, string swappedSlot)
+            => DragEvents.Dropped(player, new EzDrop(dragged, draggedSlot, swapped, swappedSlot));
 
         private bool OnCommand(ConsoleSystem.Arg arg)
         {
@@ -81,7 +97,19 @@ namespace EZPZ.UI
             string who = arg.GetString(0);
             if (string.IsNullOrEmpty(who))
             {
-                arg.ReplyWith("Usage: ezpz.ui <player name or Steam ID>");
+                arg.ReplyWith("Usage: ezpz.ui <player name or Steam ID>, ezpz.ui usage, ezpz.ui layout");
+                return true;
+            }
+            if (who == "usage")
+            {
+                string option = arg.GetString(1);
+                if (option == "reset") UiStats.Reset();
+                arg.ReplyWith(UiStats.Report(option == "reset" ? null : option));
+                return true;
+            }
+            if (who == "layout")
+            {
+                arg.ReplyWith(LayoutCheck.Report());
                 return true;
             }
             BasePlayer player = Find(who);

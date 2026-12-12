@@ -19,6 +19,7 @@ EZPZExtension is an extension DLL for Rust servers on Oxide and Carbon. Once it 
 | [Templates](templates.md) | Building a window once and filling in `%TOKENS%` per player |
 | [Animation and Images](animation-and-images.md) | `EzAnimate` moves, colors, pulses and spins; images from the web; GIF flipbooks |
 | [Ready-Made Controls](controls.md) | Confirm dialogs, click cooldowns and sounds, progress bars, item slots |
+| [Inputs and the Game's Own UI](inputs-and-native-ui.md) | Search boxes, steppers, sliders, dropdowns, countdown bars, the toast queue, themes, UI size per player, phrases, the game's vitals and pie menus, drag and drop |
 | [Plugin Toolkit](plugin-toolkit.md) | `EzPlugin`: configs, phrases, permissions, per-player data, integrations, Discord |
 | [Troubleshooting](troubleshooting.md) | Common mistakes and what the warnings mean |
 

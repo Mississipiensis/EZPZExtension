@@ -6,6 +6,11 @@ using System.Collections.Generic;
 using Oxide.Core;
 using Oxide.Core.Plugins;
 using Oxide.Game.Rust.Libraries;
+#if FERRITE
+using Ferrite;
+#else
+using UnityEngine;
+#endif
 
 namespace EZPZ.UI
 {
@@ -26,7 +31,7 @@ namespace EZPZ.UI
                 return true;
             }
             BaseContainer root = container.Root ?? container;
-            return ShowOne(player, root, ToJson(root), registerCallbacks);
+            return ShowOne(player, root, root.Scalable ? ToJson(root, EzScale.Of(player)) : ToJson(root), registerCallbacks);
         }
 
         private static bool ShowOne(BasePlayer player, BaseContainer root, string json, bool registerCallbacks)
@@ -41,6 +46,7 @@ namespace EZPZ.UI
             }
             if (!UiPath.Add(player, json)) return false;
             UiDebug.Record(player, root.Name, json.Length);
+            UiStats.Shown(root.Name, json.Length);
             Shown(player, root, registerCallbacks);
             if (root.KeepOnDeath) Lifecycle.Keep(player, root, json);
             if (root.RedrawDelay > 0f) Lifecycle.Shown(player, root, json);
@@ -60,10 +66,19 @@ namespace EZPZ.UI
             string json = null;
             int shown = 0;
             BaseContainer root = container.Root ?? container;
+            // A window shown at each player's own size is built once per size in use.
+            Dictionary<float, string> bySize = root.Scalable ? new Dictionary<float, string>() : null;
             foreach (BasePlayer player in players)
             {
                 if (player?.net?.connection == null) continue;
-                if (!ShowOne(player, root, json ??= ToJson(root), true)) continue;
+                string own;
+                if (bySize == null) own = json ??= ToJson(root);
+                else
+                {
+                    float scale = EzScale.Of(player);
+                    if (!bySize.TryGetValue(scale, out own)) bySize[scale] = own = ToJson(root, scale);
+                }
+                if (!ShowOne(player, root, own, true)) continue;
                 shown++;
             }
             return shown;
@@ -112,13 +127,19 @@ namespace EZPZ.UI
         public static bool Update(BasePlayer player, params EzPatch[] patches)
         {
             if (player == null || patches == null || patches.Length == 0) return false;
-            return Send(player, EzPatch.ToJson(patches));
+            string json = EzPatch.ToJson(patches);
+            bool sent = Send(player, json);
+            if (sent) UiStats.Updated(patches[0]?.Name, json.Length, 1);
+            return sent;
         }
 
         public static int Update(IEnumerable<BasePlayer> players, params EzPatch[] patches)
         {
             if (players == null || patches == null || patches.Length == 0) return 0;
-            return Send(players, EzPatch.ToJson(patches));
+            string json = EzPatch.ToJson(patches);
+            int sent = Send(players, json);
+            if (sent > 0) UiStats.Updated(patches[0]?.Name, json.Length, sent);
+            return sent;
         }
 
         // Closes a window through the host's CuiHelper, so OnDestroyUI fires. When the name is a
@@ -135,6 +156,8 @@ namespace EZPZ.UI
             CommandCallbackHandler.ForgetWindow(player.userID, name);
             Lifecycle.Forget(player, name);
             EzAnimate.Stop(player, name);
+            EzCountdown.Stop(player, name);
+            UiStats.Destroyed(name);
             return UiPath.Destroy(player, name);
         }
 
@@ -173,17 +196,22 @@ namespace EZPZ.UI
                 CommandCallbackHandler.ForgetWindow(player.userID, name);
                 Lifecycle.Forget(player, name);
                 EzAnimate.Stop(player, name);
+                EzCountdown.Stop(player, name);
                 any |= UiPath.Destroy(player, name);
             }
             return any;
         }
 
         // Safe to call from any thread.
-        public static string ToJson(BaseContainer container)
+        public static string ToJson(BaseContainer container) => ToJson(container, 1f);
+
+        // The same at a UI size (see EzScale): offsets and font sizes are multiplied by scale.
+        public static string ToJson(BaseContainer container, float scale)
         {
             if (container == null) return "[]";
             BaseContainer root = container.Root ?? container;
             Json json = Json.Rent();
+            json.Scale = scale > 0f ? scale : 1f;
             json.BeginArray();
             List<BaseContainer> elements = root.Elements;
             if (elements != null)
@@ -192,6 +220,7 @@ namespace EZPZ.UI
                 root.Write(json);
             json.EndArray();
             if (elements != null) ClickCheck.Check(root);
+            LayoutCheck.Check(root);
             return json.ToStringAndReturn();
         }
     }
@@ -333,6 +362,7 @@ namespace EZPZ.UI
                 if (old.Name == plugin.Name) (stale ??= new List<Plugin>()).Add(old);
             if (stale != null)
                 foreach (Plugin old in stale) ByPlugin.Remove(old);
+            DragEvents.RemoveOwner(plugin.Name);
             _store = new Store();
             ByPlugin[plugin] = this;
             AddConsoleCommand(command, plugin, OnCommand);
@@ -353,7 +383,23 @@ namespace EZPZ.UI
             {
                 _store.Players.Clear();
                 ByPlugin.Remove(p);
+                DragEvents.RemoveOwner(p.Name);
             });
+        }
+
+        // Runs when the player moves a draggable whose name starts with prefix. The draggable needs a
+        // PositionRPC so the client reports moves; position is in the form that PositionRPC names.
+        public void OnDrag(string prefix, Action<BasePlayer, string, Vector3, DragPosition> moved)
+        {
+            if (prefix == null || moved == null) return;
+            DragEvents.Add(new DragEvents.Listener { Prefix = prefix, OnMove = moved, Owner = _plugin.Name });
+        }
+
+        // Runs when the player drops a draggable whose name (or the one it swapped with) starts with prefix.
+        public void OnDrop(string prefix, Action<BasePlayer, EzDrop> dropped)
+        {
+            if (prefix == null || dropped == null) return;
+            DragEvents.Add(new DragEvents.Listener { Prefix = prefix, OnDrop = dropped, Owner = _plugin.Name });
         }
 
         // Oxide's three argument AddConsoleCommand. Hosts that only offer a longer overload with

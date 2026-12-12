@@ -25,6 +25,9 @@ The full guide is in [docs](docs/README.md).
 - `EzUI.Send` for JSON that is already built, and `EzUI.ToJson` to build it once for many players.
 - In-place updates with `EzPatch` and `EzUI.Update`: change a label's text, an image's color or an element's position without redrawing it.
 - Confirm dialogs (`EzDialog`), click cooldowns and sounds, progress bars (`EzBar`) and item slots (`EzSlot`).
+- Search boxes, steppers, sliders and dropdowns (`EzInputs`), countdown bars (`EzCountdown`), a toast queue, themes players can pick (`EzTheme`), UI size per player (`EzScale`) and phrases in windows.
+- The game's own vitals entries (`EzVitals`) and pie menus (`EzPie`), and drag and drop with `WithDraggable`, `WithSlot`, `OnDrag` and `OnDrop`.
+- `ezpz.ui usage` shows which windows send the most, and `ezpz.ui layout` finds windows that run off the screen.
 - Scroll lists, tooltips, tabs that never redraw (`EzTabs`), animations by in-place updates (`EzAnimate`), images from the web and GIF flipbooks (`EzImages`), and an `ezpz.ui` admin command that shows what a player has open.
 - Fades for whole windows (`EzFade`), toasts in the game's own style with any colors (`EzToast`), multi-line text (`SplitLines`), HUD placement that stays put on every screen (`EzHud`), hiding on death, and templates filled per player (`EzTemplate`).
 
@@ -111,7 +114,7 @@ Set these with `-p:Name=path/` or in an untracked `Directory.Build.props.user`:
 
 ## Not included yet
 
-Scroll views, dropdowns and partial `update` payloads.
+Partial `update` payloads beyond text, colors and position.
 
 ## License
 

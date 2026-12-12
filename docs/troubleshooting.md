@@ -52,6 +52,10 @@ It's anchored with fractions. Hang it from a screen edge with `EzHud` ([HUD](hud
 - how many animations are running
 - whether the HUD is hidden for the death screen
 
+Two more forms look at the whole server:
+- `ezpz.ui usage` lists the windows that sent the most since the server started: how often each was shown, updated and closed, and how many KB it sent. Windows with generated names are counted together as `(unnamed)`. `ezpz.ui usage <part of a name>` shows only matching windows, and `ezpz.ui usage reset` starts the count again.
+- `ezpz.ui layout` lists windows hung straight off a layer that run off the screen on 4:3, 16:10 or 16:9 screens, and by how much. Each window is checked once, the first time it is built. Nothing is printed until you ask.
+
 ## More Console Messages
 
 | Message | Meaning |

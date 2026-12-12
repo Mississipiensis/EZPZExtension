@@ -23,8 +23,12 @@ namespace EZPZ.UI
             _spare = null;
             json._sb.Clear();
             json._first = true;
+            json.Scale = 1f;
             return json;
         }
+
+        // Offsets and font sizes are multiplied by this while writing (see EzScale); 1 leaves them as built.
+        internal float Scale = 1f;
 
         public string ToStringAndReturn()
         {

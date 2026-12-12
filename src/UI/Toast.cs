@@ -128,9 +128,49 @@ namespace EZPZ.UI
                 // Only the toast still showing goes away; a newer one keeps its own time.
                 if (!Current.TryGetValue(player.userID, out int showing) || showing != id) return;
                 Current.Remove(player.userID);
-                if (player != null && player.IsConnected) EzUI.DestroyAll(player, toast);
+                if (player == null || !player.IsConnected) { Queues.Remove(player?.userID ?? 0UL); return; }
+                EzUI.DestroyAll(player, toast);
+                // The next queued toast waits for this one's fade out.
+                if (Queues.ContainsKey(player.userID)) Timers.Once(fadeOut, () => Next(player));
             });
             return true;
+        }
+
+        // Shows the toast after the ones already queued for the player, instead of replacing the one
+        // showing. At most MaxQueued wait; more are dropped.
+        public static void Queue(BasePlayer player, string text, NativeToast style = NativeToast.Blue)
+        {
+            bool red = style == NativeToast.Red || style == NativeToast.ServerEvent || style == NativeToast.Error;
+            Queue(player, text, red ? RedBackground : BlueBackground, red ? RedText : BlueText, SecondsOf(style), red ? WarningIcon : InfoIcon, style == NativeToast.Error ? 0.1f : 1f);
+        }
+
+        public static void Queue(BasePlayer player, string text, Color background, Color textColor, float seconds = 3f, string icon = null, float fadeOut = 1f)
+        {
+            if (player == null || string.IsNullOrEmpty(text)) return;
+            if (!MainThread.IsCurrent)
+            {
+                Interface.Oxide.NextTick(() => Queue(player, text, background, textColor, seconds, icon, fadeOut));
+                return;
+            }
+            if (!Current.ContainsKey(player.userID))
+            {
+                Show(player, text, background, textColor, seconds, icon, fadeOut);
+                return;
+            }
+            if (!Queues.TryGetValue(player.userID, out Queue<System.Action> waiting)) Queues[player.userID] = waiting = new Queue<System.Action>();
+            if (waiting.Count < MaxQueued) waiting.Enqueue(() => Show(player, text, background, textColor, seconds, icon, fadeOut));
+        }
+
+        public const int MaxQueued = 8;
+
+        private static readonly Dictionary<ulong, Queue<System.Action>> Queues = new Dictionary<ulong, Queue<System.Action>>();
+
+        private static void Next(BasePlayer player)
+        {
+            if (player == null || Current.ContainsKey(player.userID) || !Queues.TryGetValue(player.userID, out Queue<System.Action> waiting)) return;
+            if (waiting.Count == 0 || !player.IsConnected) { Queues.Remove(player.userID); return; }
+            waiting.Dequeue()();
+            if (waiting.Count == 0) Queues.Remove(player.userID);
         }
 
         // The game draws the toast text at 15 with TextMesh Pro; the UI text that CUI uses renders

@@ -185,7 +185,8 @@ namespace EZPZ.UI
             WarnIfTooShort();
             json.Prop("text", Text ?? string.Empty);
             if (Font != Font.RobotoCondensedBold) json.PropRaw("font", Names.Of(Font));
-            if (FontSize != 14) json.Prop("fontSize", FontSize);
+            int size = json.Scale == 1f ? FontSize : Math.Max(1, (int)Math.Round(FontSize * json.Scale));
+            if (size != 14) json.Prop("fontSize", size);
             if (Alignment != TextAnchor.UpperLeft) json.PropRaw("align", Alignment.ToString());
             if (!Color.IsDefault) json.PropColor("color", Color);
         }
@@ -222,6 +223,13 @@ namespace EZPZ.UI
         public TextContainer WithSize(int size) { FontSize = size; return this; }
         public TextContainer WithAlignment(TextAnchor alignment) { Alignment = alignment; return this; }
         public TextContainer WithWrapMode(VerticalWrapMode mode) { WrapMode = mode; return this; }
+
+        // The text of one of the plugin's phrases, in the player's language, filled with args.
+        public TextContainer WithPhrase(EzPlugin plugin, string key, BasePlayer player, params object[] args)
+        {
+            Text = plugin == null ? key : args == null || args.Length == 0 ? plugin.GetString(key, player) : plugin.FormatString(key, player, args);
+            return this;
+        }
 
         // Draws text that has line breaks as one label per line, stacked inside this element and
         // placed by its alignment. The Ferrite client shows a line break inside one label as "\n", so

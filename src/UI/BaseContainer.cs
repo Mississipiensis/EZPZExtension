@@ -240,6 +240,32 @@ namespace EZPZ.UI
             return this;
         }
 
+        // Lets the player drag this element with the mouse (see EzDraggable). The window needs the cursor.
+        public BaseContainer WithDraggable(EzDraggable draggable = null)
+        {
+            Draggable = draggable ?? new EzDraggable();
+            return this;
+        }
+
+        // Makes this element a place draggable elements can be dropped on. filter, when given, only
+        // takes draggables with the same filter.
+        public BaseContainer WithSlot(string filter = null)
+        {
+            SlotFilter = filter ?? string.Empty;
+            return this;
+        }
+
+        // Shows the window at the player's own UI size (see EzScale). Call it on the window.
+        public BaseContainer ScaleForPlayer()
+        {
+            if (Root != null) Root.Scalable = true;
+            return this;
+        }
+
+        internal EzDraggable Draggable;
+        internal string SlotFilter;
+        internal bool Scalable;
+
         // Lays out one page of items with the given layout group and calls create for each one with
         // the item's index in the full list, the item, this container, and the cell's anchor and offset.
         public BaseContainer WithLayoutGroup<TLayout, T>(TLayout layout, List<T> items, int page, Action<int, T, BaseContainer, Anchor, Offset> create) where TLayout : BaseLayoutGroup
@@ -286,8 +312,9 @@ namespace EZPZ.UI
             string min = Anchor.MinString, max = Anchor.MaxString;
             if (min != "0 0") json.PropRaw("anchormin", min);
             if (max != "1 1") json.PropRaw("anchormax", max);
-            if (Offset.Min.x != 0f || Offset.Min.y != 0f) json.PropVector("offsetmin", Offset.Min.x, Offset.Min.y);
-            json.PropVector("offsetmax", Offset.Max.x, Offset.Max.y);
+            float scale = json.Scale;
+            if (Offset.Min.x != 0f || Offset.Min.y != 0f) json.PropVector("offsetmin", Offset.Min.x * scale, Offset.Min.y * scale);
+            json.PropVector("offsetmax", Offset.Max.x * scale, Offset.Max.y * scale);
             json.EndObject();
 
             bool hasGraphic = WritesGraphic;
@@ -297,6 +324,8 @@ namespace EZPZ.UI
             if (!string.IsNullOrEmpty(TooltipText)) { json.BeginObject(); json.PropRaw("type", "Tooltip"); json.Prop("text", TooltipText); json.EndObject(); }
             if (Cursor) { json.BeginObject(); json.PropRaw("type", "NeedsCursor"); json.EndObject(); }
             if (Keyboard) { json.BeginObject(); json.PropRaw("type", "NeedsKeyboard"); json.EndObject(); }
+            Draggable?.Write(json);
+            if (SlotFilter != null) { json.BeginObject(); json.PropRaw("type", "Slot"); if (SlotFilter.Length > 0) json.Prop("filter", SlotFilter); json.EndObject(); }
 
             json.EndArray();
             json.EndObject();
