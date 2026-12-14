@@ -18,8 +18,8 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.4")]
-    [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases, checks them, and asks for a restart.")]
+    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.5")]
+    [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases ahead of time and checks them, so the next restart loads them.")]
     public class EZPZExtensionUpdater : CovalencePlugin
     {
         private const string ManifestUrl = "https://github.com/Mississipiensis/EZPZExtension/releases/latest/download/latest.json";
@@ -42,8 +42,16 @@ namespace Oxide.Plugins
         private bool _busy;
         private string _staged;
 
-        // Checks once at boot. An update to a running copy only loads on a restart anyway; ezpz.update checks any time.
-        private void OnServerInitialized() => Check();
+        // How often to look for a new release while the server runs, in seconds.
+        private const float CheckInterval = 1800f;
+
+        // Checks at boot and then every half hour. A running copy can't be swapped, so a new release is put in place
+        // ahead of time and the next restart, whenever it happens, loads it. ezpz.update checks any time.
+        private void OnServerInitialized()
+        {
+            Check();
+            timer.Every(CheckInterval, Check);
+        }
 
         [Command("ezpz.update")]
         private void CmdUpdate(Core.Libraries.Covalence.IPlayer player, string command, string[] args)

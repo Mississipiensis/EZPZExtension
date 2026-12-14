@@ -48,7 +48,7 @@ The full guide is in [docs](docs/README.md).
 
 ## Installing
 
-**Oxide, with the updater:** put `updater/EZPZExtensionUpdater.cs` in `oxide/plugins`. On start it downloads the right build from this repo's latest release, checks its SHA-256, puts it where your Oxide loads extensions and loads it. It also moves a copy from the old folder to `oxide/extensions`. `ezpz.update` checks again.
+**Oxide, with the updater:** put `updater/EZPZExtensionUpdater.cs` in `oxide/plugins`. On start, and every half hour after, it checks this repo's latest release. It downloads the right build, checks its SHA-256 and puts it where your Oxide loads extensions, so the next restart loads it (a first install loads at once). It also moves a copy from the old folder to `oxide/extensions`. `ezpz.update` checks again.
 
 **Oxide, by hand:** download the build for your engine from [Releases](https://github.com/Mississipiensis/EZPZExtension/releases), stop the server, copy it to `oxide/extensions/Oxide.Ext.EZPZ.dll`, and start it. Oxide builds from before December 2026 load it from `RustDedicated_Data/Managed` (Unity) or `oxide/.oxide` (Ferrite) instead.
 
