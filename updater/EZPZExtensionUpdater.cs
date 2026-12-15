@@ -18,7 +18,7 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.6")]
+    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.7")]
     [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases ahead of time and checks them, so the next restart loads them.")]
     public class EZPZExtensionUpdater : CovalencePlugin
     {
@@ -84,8 +84,10 @@ namespace Oxide.Plugins
 
         private static string ExtensionFolder => UserFolder ?? LegacyFolder;
 
-        // Moves a copy from the old folder to oxide/extensions, so Oxide loads it from there after the next restart.
-        // The running copy stays loaded until then. Returns the path of the copy that will load.
+        // Copies the extension from the old folder to oxide/extensions, so Oxide loads it from there after the next
+        // restart. The old copy is only renamed once the server no longer runs from it: plugins compile against the
+        // file the running extension came from, so taking it away mid-run stops them from recompiling.
+        // Returns the path of the copy that will load.
         private string MoveFromLegacyFolder(string target)
         {
             string legacy = Path.Combine(LegacyFolder, FileName);
@@ -99,17 +101,34 @@ namespace Oxide.Plugins
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     File.Copy(legacy, target);
+                    Puts($"Copied {FileName} to {Path.GetDirectoryName(target)}, where Oxide loads extensions now. It loads from there at the next restart.");
+                    return target;
                 }
+                if (!RunningFrom(target)) return target;
                 string old = legacy + ".old";
                 if (File.Exists(old)) File.Delete(old);
                 File.Move(legacy, old);
-                Puts($"Moved {FileName} to {Path.GetDirectoryName(target)}, where Oxide loads extensions now. It loads from there at the next restart.");
+                Puts($"Renamed the unused copy in {LegacyFolder} to {FileName}.old. The extension loads from {Path.GetDirectoryName(target)}.");
                 return target;
             }
             catch (Exception ex)
             {
                 PrintWarning($"Couldn't move {legacy} to {Path.GetDirectoryName(target)} ({ex.Message}). Move it there while the server is stopped.");
                 return File.Exists(target) ? target : legacy;
+            }
+        }
+
+        // True only when the running extension is known to have loaded from this file.
+        private static bool RunningFrom(string path)
+        {
+            try
+            {
+                string location = Interface.Oxide.GetExtension("EZPZ")?.GetType().Assembly.Location;
+                return !string.IsNullOrEmpty(location) && string.Equals(Path.GetFullPath(location), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
             }
         }
 
