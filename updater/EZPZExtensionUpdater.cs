@@ -18,7 +18,7 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.7")]
+    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.8")]
     [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases ahead of time and checks them, so the next restart loads them.")]
     public class EZPZExtensionUpdater : CovalencePlugin
     {
@@ -104,17 +104,38 @@ namespace Oxide.Plugins
                     Puts($"Copied {FileName} to {Path.GetDirectoryName(target)}, where Oxide loads extensions now. It loads from there at the next restart.");
                     return target;
                 }
-                if (!RunningFrom(target)) return target;
-                string old = legacy + ".old";
-                if (File.Exists(old)) File.Delete(old);
-                File.Move(legacy, old);
-                Puts($"Renamed the unused copy in {LegacyFolder} to {FileName}.old. The extension loads from {Path.GetDirectoryName(target)}.");
+                if (RunningFrom(target)) RetireLegacyCopy();
                 return target;
             }
             catch (Exception ex)
             {
                 PrintWarning($"Couldn't move {legacy} to {Path.GetDirectoryName(target)} ({ex.Message}). Move it there while the server is stopped.");
                 return File.Exists(target) ? target : legacy;
+            }
+        }
+
+        // At shutdown no plugin compiles any more, so the old copy can go: the next start loads the one in
+        // oxide/extensions and nothing warns about two copies.
+        private void OnServerShutdown() => RetireLegacyCopy();
+
+        // Renames the copy in the old folder to .old once oxide/extensions has one.
+        private void RetireLegacyCopy()
+        {
+            string folder = UserFolder;
+            if (folder == null) return;
+            string legacy = Path.Combine(LegacyFolder, FileName);
+            string target = Path.Combine(folder, FileName);
+            if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase) || !File.Exists(legacy) || InstalledVersion(target) == null) return;
+            try
+            {
+                string old = legacy + ".old";
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(legacy, old);
+                Puts($"Renamed the unused copy in {LegacyFolder} to {FileName}.old. The extension loads from {folder}.");
+            }
+            catch (Exception ex)
+            {
+                PrintWarning($"Couldn't rename {legacy} ({ex.Message}). Delete it while the server is stopped.");
             }
         }
 
