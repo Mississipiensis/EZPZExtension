@@ -28,6 +28,8 @@ namespace EZPZ.UI
 
         private static readonly Dictionary<ulong, Queue<Sent>> Recent = new Dictionary<ulong, Queue<Sent>>();
 
+        internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(Recent, connected);
+
         internal static void Record(BasePlayer player, string name, int bytes)
         {
             if (!Recent.TryGetValue(player.EzId(), out Queue<Sent> queue))
@@ -47,7 +49,7 @@ namespace EZPZ.UI
             sb.AppendLine($"EZPZ UI for {player.displayName} ({player.UserIDString}){(player.IsDead() ? ", dead" : string.Empty)}{(Lifecycle.IsHidden(player) ? ", HUD hidden until respawn" : string.Empty)}");
             sb.AppendLine("Last windows sent (newest last):");
             if (Recent.TryGetValue(player.EzId(), out Queue<Sent> queue) && queue.Count > 0)
-                foreach (Sent s in queue) sb.AppendLine($"  {s.At:HH:mm:ss}  {s.Name}  {s.Bytes:N0} bytes");
+                foreach (Sent s in queue) sb.AppendLine(FormattableString.Invariant($"  {s.At:HH:mm:ss}  {s.Name}  {s.Bytes:N0} bytes"));
             else
                 sb.AppendLine("  none since the server started");
             List<string> callbacks = CommandCallbackHandler.Describe(player.EzId());

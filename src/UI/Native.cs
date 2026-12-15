@@ -35,6 +35,8 @@ namespace EZPZ.UI
     {
         public const int MaxPerPlayer = 16;
 
+        internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(Shown, connected);
+
         private static readonly Dictionary<ulong, List<KeyValuePair<string, EzVital>>> Shown = new Dictionary<ulong, List<KeyValuePair<string, EzVital>>>();
 
         // Adds or replaces the entry under key. Returns false when the player can't be sent to.
@@ -57,13 +59,13 @@ namespace EZPZ.UI
 
         public static bool Remove(BasePlayer player, string key)
         {
-            if (player == null || !Shown.TryGetValue(player.EzId(), out List<KeyValuePair<string, EzVital>> list)) return false;
+            if (player == null) return false;
             if (!MainThread.IsCurrent)
             {
                 Interface.Oxide.NextTick(() => Remove(player, key));
                 return true;
             }
-            if (list.RemoveAll(p => p.Key == key) == 0) return false;
+            if (!Shown.TryGetValue(player.EzId(), out List<KeyValuePair<string, EzVital>> list) || list.RemoveAll(p => p.Key == key) == 0) return false;
             return Send(player, list);
         }
 
@@ -158,7 +160,12 @@ namespace EZPZ.UI
             CommunityEntity community = CommunityEntity.ServerInstance;
             if (community == null || player.net?.connection == null) return false;
             string id = player.UserIDString + ".pie.";
-            CustomPie pie = new CustomPie { ShouldPool = false, menus = new List<CustomPieMenu>(items.Count), closeCommand = Command(player, callbacks, id + "close", onClose) };
+            // The choices only work while this menu is open: picking one or closing the menu drops them all,
+            // and a new menu drops the last one's.
+            string menu = id + "menu";
+            CommandCallbackHandler.ForgetWindow(player.EzId(), menu);
+            CommandCallbackHandler.ForgetWindow(player.EzId(), menu + ".close");
+            CustomPie pie = new CustomPie { ShouldPool = false, menus = new List<CustomPieMenu>(items.Count), closeCommand = Command(player, callbacks, id + "close", menu + ".close", true, onClose) };
             for (int i = 0; i < items.Count; i++)
             {
                 EzPieItem item = items[i];
@@ -175,23 +182,27 @@ namespace EZPZ.UI
                     order = item.Order,
                     colorMode = item.ColorMode,
                     color = item.Color,
-                    command = Command(player, callbacks, id + i, item.OnPick),
-                    disabledCommand = Command(player, callbacks, id + i + ".disabled", item.OnDisabledPick),
-                    nextCommand = Command(player, callbacks, id + i + ".next", item.OnNext),
-                    prevCommand = Command(player, callbacks, id + i + ".prev", item.OnPrevious),
+                    command = Command(player, callbacks, id + i, menu, true, item.OnPick),
+                    disabledCommand = Command(player, callbacks, id + i + ".disabled", menu, true, item.OnDisabledPick),
+                    nextCommand = Command(player, callbacks, id + i + ".next", menu, false, item.OnNext),
+                    prevCommand = Command(player, callbacks, id + i + ".prev", menu, false, item.OnPrevious),
                 });
             }
             community.SendPie(player, pie);
             return true;
         }
 
-        private static string Command(BasePlayer player, CommandCallbackHandler callbacks, string name, Action<BasePlayer> action)
+        private static string Command(BasePlayer player, CommandCallbackHandler callbacks, string name, string menu, bool closes, Action<BasePlayer> action)
         {
             if (action == null) return string.Empty;
-            callbacks.RegisterCommand(player, name, arg =>
+            callbacks.RegisterCommand(player, name, menu, arg =>
             {
                 BasePlayer p = arg?.Connection?.player as BasePlayer;
-                if (p != null) action(p);
+                if (p == null) return;
+                // A pick keeps the close command, in case the game sends it after the pick.
+                if (closes) CommandCallbackHandler.ForgetWindow(p.EzId(), menu);
+                if (closes && menu.EndsWith(".close", StringComparison.Ordinal)) CommandCallbackHandler.ForgetWindow(p.EzId(), menu.Substring(0, menu.Length - 6));
+                action(p);
             });
             return callbacks.CommandFor(name).TrimEnd();
         }

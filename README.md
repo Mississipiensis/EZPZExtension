@@ -23,7 +23,7 @@ The full guide is in [docs](docs/README.md).
 - Every container can be created under a parent by name, to hang pieces off an element drawn earlier.
 - `EzUI.Show` and `EzUI.Destroy`, which work from any thread and go through the host's `CuiHelper`, so `CanUseUI` and `OnDestroyUI` apply. `Show` returns false when the UI was blocked.
 - `EzUI.Send` for JSON that is already built, and `EzUI.ToJson` to build it once for many players.
-- In-place updates with `EzPatch` and `EzUI.Update`: change a label's text, an image's color or an element's position without redrawing it.
+- In-place updates with `EzPatch` and `EzUI.Update`: change text, fonts, colors, images, icons, button commands, outlines and positions without redrawing.
 - Confirm dialogs (`EzDialog`), click cooldowns and sounds, progress bars (`EzBar`) and item slots (`EzSlot`).
 - Search boxes, steppers, sliders and dropdowns (`EzInputs`), countdown bars (`EzCountdown`), a toast queue, themes players can pick (`EzTheme`), UI size per player (`EzScale`) and phrases in windows.
 - The game's own vitals entries (`EzVitals`) and pie menus (`EzPie`), and drag and drop with `WithDraggable`, `WithSlot`, `OnDrag` and `OnDrop`.
@@ -48,7 +48,7 @@ The full guide is in [docs](docs/README.md).
 
 ## Installing
 
-**Oxide, with the updater:** put `updater/EZPZExtensionUpdater.cs` in `oxide/plugins`. On start, and every half hour after, it checks this repo's latest release. It downloads the right build, checks its SHA-256 and puts it where your Oxide loads extensions, so the next restart loads it (a first install loads at once). It also moves a copy from the old folder to `oxide/extensions`. `ezpz.update` checks again.
+**Oxide, with the updater:** put `updater/EZPZExtensionUpdater.cs` in `oxide/plugins`. On start, and every half hour after, it checks this repo's latest release. It downloads the right build and checks its SHA-256. The download waits beside the installed copy and goes in place when the server shuts down, so plugins keep compiling against the version that is running, and the next start loads the new one (a first install loads at once). It also moves a copy from the old folder to `oxide/extensions`. `ezpz.update` checks again.
 
 **Oxide, by hand:** download the build for your engine from [Releases](https://github.com/Mississipiensis/EZPZExtension/releases), stop the server, copy it to `oxide/extensions/Oxide.Ext.EZPZ.dll`, and start it. Oxide builds from before December 2026 load it from `RustDedicated_Data/Managed` (Unity) or `oxide/.oxide` (Ferrite) instead.
 
@@ -111,10 +111,6 @@ Set these with `-p:Name=path/` or in an untracked `Directory.Build.props.user`:
 - `OxideManaged`: the folder with the Unity `Oxide.Core.dll`, `Oxide.CSharp.dll` and `Oxide.Rust.dll`. Both engines build against it.
 - `CarbonManaged` (Ferrite, optional): Carbon's `carbon/managed` folder. Set it to build the Ferrite Carbon flavor.
 - `BuildRoot` (optional): where `bin` and `obj` go. Defaults to `build`.
-
-## Not included yet
-
-Partial `update` payloads beyond text, colors and position.
 
 ## License
 

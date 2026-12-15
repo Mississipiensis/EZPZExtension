@@ -175,6 +175,17 @@ namespace EZPZ.UI
         {
             if (player != null && Active.Count > 0 && name != null) Active.Remove(player.EzId() + "/" + name);
         }
+
+        internal static bool AnyFor(BasePlayer player)
+        {
+            if (Active.Count == 0) return false;
+            string prefix = player.EzId() + "/";
+            foreach (string key in Active.Keys)
+                if (key.StartsWith(prefix, StringComparison.Ordinal)) return true;
+            return false;
+        }
+
+        internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(Active, connected);
     }
 
     // Small input controls. Each one keeps its value per player and changes in place when used.
@@ -187,13 +198,20 @@ namespace EZPZ.UI
 
         private static void Remember(BasePlayer player, string name, float value)
         {
-            if (Values.Count > 20000) Values.Clear();
+            // Players who leave are dropped by Prune; this only stops a runaway plugin.
+            if (Values.Count > 200000) Values.Clear();
             Values[Key(player, name)] = value;
         }
 
         // The value a stepper, slider or dropdown last had for the player, or fallback.
         public static float ValueOf(BasePlayer player, string name, float fallback = 0f)
             => player != null && Values.TryGetValue(Key(player, name), out float v) ? v : fallback;
+
+        internal static void Prune(HashSet<ulong> connected)
+        {
+            PlayerKeys.Prune(Values, connected);
+            PlayerKeys.Prune(Open, connected);
+        }
 
         // A text box that runs onSearch with what the player typed when they press Enter or click away.
         public static InputFieldContainer SearchBox(BaseContainer parent, Anchor anchor, Offset offset, CommandCallbackHandler callbacks, string name,
@@ -221,20 +239,21 @@ namespace EZPZ.UI
             box.WithName(name);
             float side = Math.Max(16f, offset.Height > 0f ? offset.Height : 24f);
             EzPrefab.TextButton(box, Anchor.LeftStretch, new Offset(0f, 0f, side, 0f), "-", preset: preset)
-                .WithCallback(callbacks, arg => Step(arg, name, -step, min, max, format, onChange), $"{player.UserIDString}.{name}.down", 0.1f, EzSound.Click);
+                .WithCallback(callbacks, arg => Step(arg, name, -step, value, min, max, format, onChange), $"{player.UserIDString}.{name}.down", 0.1f, EzSound.Click);
             TextContainer label = TextContainer.Create(box, Anchor.FullStretch, new Offset(side, 0f, -side, 0f))
                 .WithText(value.ToString(format, CultureInfo.InvariantCulture)).WithAlignment(TextAnchor.MiddleCenter).WithColor(Color.White);
             label.WithName(name + ".value");
             EzPrefab.TextButton(box, Anchor.RightStretch, new Offset(-side, 0f, 0f, 0f), "+", preset: preset)
-                .WithCallback(callbacks, arg => Step(arg, name, step, min, max, format, onChange), $"{player.UserIDString}.{name}.up", 0.1f, EzSound.Click);
+                .WithCallback(callbacks, arg => Step(arg, name, step, value, min, max, format, onChange), $"{player.UserIDString}.{name}.up", 0.1f, EzSound.Click);
             return box;
         }
 
-        private static void Step(ConsoleSystem.Arg arg, string name, float by, float min, float max, string format, Action<BasePlayer, float> onChange)
+        private static void Step(ConsoleSystem.Arg arg, string name, float by, float shown, float min, float max, string format, Action<BasePlayer, float> onChange)
         {
             BasePlayer p = arg?.Connection?.player as BasePlayer;
             if (p == null) return;
-            float before = ValueOf(p, name, min);
+            // A player the window was shown to without their own value starts from the value drawn.
+            float before = ValueOf(p, name, shown);
             float value = Clamp((float)Math.Round(before + by, 4), min, max);
             if (value == before) return;
             Remember(p, name, value);
@@ -260,7 +279,8 @@ namespace EZPZ.UI
                     {
                         BasePlayer p = arg?.Connection?.player as BasePlayer;
                         if (p == null) return;
-                        float picked = min + (max - min) * (at + 1) / steps;
+                        // The first segment picks min and the last picks max.
+                        float picked = min + (max - min) * at / (steps - 1);
                         Remember(p, name, picked);
                         EzBar.Set(p, name, Fraction(picked, min, max));
                         onChange?.Invoke(p, picked);

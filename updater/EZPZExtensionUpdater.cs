@@ -18,7 +18,7 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.8")]
+    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.9")]
     [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases ahead of time and checks them, so the next restart loads them.")]
     public class EZPZExtensionUpdater : CovalencePlugin
     {
@@ -46,8 +46,8 @@ namespace Oxide.Plugins
         // How often to look for a new release while the server runs, in seconds.
         private const float CheckInterval = 1800f;
 
-        // Checks at boot and then every half hour. A running copy can't be swapped, so a new release is put in place
-        // ahead of time and the next restart, whenever it happens, loads it. ezpz.update checks any time.
+        // Checks at boot and then every half hour. A running copy can't be swapped, so a new release is downloaded
+        // ahead of time, put in place at shutdown, and loaded by the next start. ezpz.update checks any time.
         private void OnServerInitialized()
         {
             Check();
@@ -70,19 +70,36 @@ namespace Oxide.Plugins
             : Path.Combine(Interface.Oxide.RootDirectory, "RustDedicated_Data", "Managed");
 
         // Newer Oxide builds load extensions from oxide/extensions (UserExtensionDirectory) and warn about them anywhere
-        // else. The folder is used when Oxide reports it or when it already exists.
+        // else. The folder is used when Oxide reports it, or when another extension already loads from it. An empty
+        // folder proves nothing: moving EZPZ into one the host never reads would leave the server without it.
         private static string UserFolder
         {
             get
             {
                 string dir = Interface.Oxide.GetType().GetProperty("UserExtensionDirectory")?.GetValue(Interface.Oxide, null) as string;
                 if (!string.IsNullOrEmpty(dir)) return dir;
-                dir = Path.Combine(Interface.Oxide.InstanceDirectory, "extensions");
-                return Directory.Exists(dir) ? dir : null;
+                dir = PlainUserFolder;
+                if (!Directory.Exists(dir)) return null;
+                foreach (string file in Directory.GetFiles(dir, "Oxide.Ext.*.dll"))
+                    if (!string.Equals(Path.GetFileName(file), FileName, StringComparison.OrdinalIgnoreCase)) return dir;
+                return null;
             }
         }
 
-        private static string ExtensionFolder => UserFolder ?? LegacyFolder;
+        private static string PlainUserFolder => Path.Combine(Interface.Oxide.InstanceDirectory, "extensions");
+
+        // Where the extension lives: oxide/extensions when the host uses it, else the old folder, unless EZPZ
+        // already moved out of the old folder (an earlier version of this plugin did that).
+        private static string ExtensionFolder
+        {
+            get
+            {
+                string user = UserFolder;
+                if (user != null) return user;
+                if (!File.Exists(Path.Combine(LegacyFolder, FileName)) && File.Exists(Path.Combine(PlainUserFolder, FileName))) return PlainUserFolder;
+                return LegacyFolder;
+            }
+        }
 
         // Copies the extension from the old folder to oxide/extensions, so Oxide loads it from there after the next
         // restart. The old copy is only renamed once the server no longer runs from it: plugins compile against the
@@ -114,9 +131,41 @@ namespace Oxide.Plugins
             }
         }
 
-        // At shutdown no plugin compiles any more, so the old copy can go: the next start loads the one in
-        // oxide/extensions and nothing warns about two copies.
-        private void OnServerShutdown() => RetireLegacyCopy();
+        // At shutdown no plugin compiles any more, so files can change: a downloaded release goes in place, and the
+        // old copy goes, so the next start loads the one in oxide/extensions and nothing warns about two copies.
+        private void OnServerShutdown()
+        {
+            ApplyStaged();
+            RetireLegacyCopy();
+        }
+
+        // Puts a downloaded release in place of the installed one. Only at shutdown: plugins compile against the file
+        // the running extension came from, so replacing it while the server runs would build them against a
+        // different version than the one loaded.
+        private void ApplyStaged()
+        {
+            string target = Path.Combine(ExtensionFolder, FileName);
+            string staged = target + ".new";
+            if (!File.Exists(staged)) return;
+            string old = target + ".old";
+            try
+            {
+                if (File.Exists(target))
+                {
+                    if (File.Exists(old)) File.Delete(old);
+                    File.Move(target, old);
+                }
+                File.Move(staged, target);
+                System.Version version = InstalledVersion(target);
+                Puts($"EZPZExtension {(version == null ? "update" : version.ToString(version.Revision > 0 ? 4 : 3))} is in place and loads at the next start.");
+            }
+            catch (Exception ex)
+            {
+                // Never leave the server without the extension: put the old copy back if it was moved.
+                try { if (!File.Exists(target) && File.Exists(old)) File.Move(old, target); } catch { }
+                PrintWarning($"Couldn't put the downloaded EZPZExtension in place ({ex.Message}). It is saved as {staged}; rename it to {FileName} while the server is stopped.");
+            }
+        }
 
         // Renames the copy in the old folder to .old once oxide/extensions has one.
         private void RetireLegacyCopy()
@@ -125,7 +174,10 @@ namespace Oxide.Plugins
             if (folder == null) return;
             string legacy = Path.Combine(LegacyFolder, FileName);
             string target = Path.Combine(folder, FileName);
-            if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase) || !File.Exists(legacy) || InstalledVersion(target) == null) return;
+            if (string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase) || !File.Exists(legacy)) return;
+            // Only when the copy that stays is at least as new: an admin may have dropped a fix into the old folder.
+            System.Version kept = InstalledVersion(target), retired = InstalledVersion(legacy);
+            if (kept == null || (retired != null && retired > kept)) return;
             try
             {
                 string old = legacy + ".old";
@@ -197,21 +249,25 @@ namespace Oxide.Plugins
 
             string target = Path.Combine(ExtensionFolder, FileName);
             System.Version installed = InstalledVersion(MoveFromLegacyFolder(target));
-            if (installed != null && installed >= latest)
+            // A release downloaded earlier waits beside the installed copy until the next shutdown.
+            string staged = target + ".new";
+            System.Version waiting = InstalledVersion(staged);
+            if (waiting != null && installed != null && waiting <= installed)
             {
-                // The file on disk may be a staged update the server hasn't loaded yet.
-                string status = _staged != null
+                try { File.Delete(staged); } catch { }
+                waiting = null;
+            }
+            if (waiting != null) _staged = waiting.ToString(waiting.Revision > 0 ? 4 : 3);
+            System.Version newest = waiting != null && (installed == null || waiting > installed) ? waiting : installed;
+            if (newest != null && newest >= latest)
+            {
+                string status = waiting != null
                     ? $"EZPZExtension {_staged} is ready. Restart the server to use it."
                     : $"EZPZExtension {installed.ToString(installed.Revision > 0 ? 4 : 3)} is up to date.";
                 // Said once at boot and whenever someone asks; the half-hourly checks stay quiet.
                 if (caller != null) caller.Reply(status);
                 else if (!_reported) Puts(status);
                 _reported = true;
-                _busy = false;
-                return;
-            }
-            if (_staged == manifest.Version)
-            {
                 _busy = false;
                 return;
             }
@@ -224,6 +280,8 @@ namespace Oxide.Plugins
         {
             using (UnityWebRequest request = UnityWebRequest.Get(url))
             {
+                // A stalled download would otherwise keep every later check waiting.
+                request.timeout = 300;
                 yield return request.SendWebRequest();
                 _busy = false;
                 if (request.result != UnityWebRequest.Result.Success)
@@ -240,34 +298,23 @@ namespace Oxide.Plugins
                     yield break;
                 }
 
-                // The running copy is locked on Windows, so the new one is written beside it and swapped in.
-                string temp = target + ".new";
-                string old = target + ".old";
-                bool written = false;
+                // With a copy installed, the new one waits beside it as .new and goes in place at shutdown (see
+                // ApplyStaged), so the file plugins compile against never changes while the server runs. A first
+                // install has nothing to protect and goes straight in. Either way it is written whole to .part
+                // first, so a half-written file never has a name anything reads.
+                bool firstInstall = !File.Exists(target);
+                string destination = firstInstall ? target : target + ".new";
+                string part = target + ".part";
                 try
                 {
-                    File.WriteAllBytes(temp, data);
-                    written = true;
-                    if (File.Exists(target))
-                    {
-                        if (File.Exists(old)) File.Delete(old);
-                        File.Move(target, old);
-                    }
-                    File.Move(temp, target);
+                    File.WriteAllBytes(part, data);
+                    if (File.Exists(destination)) File.Delete(destination);
+                    File.Move(part, destination);
                 }
                 catch (Exception ex)
                 {
-                    // Never leave the server without the extension: put the old copy back if it was moved.
-                    try { if (!File.Exists(target) && File.Exists(old)) File.Move(old, target); } catch { }
-                    if (!written)
-                    {
-                        try { File.Delete(temp); } catch { }
-                        PrintWarning($"EZPZExtension {version} was downloaded but couldn't be saved ({ex.Message}). Nothing was changed.");
-                    }
-                    else
-                    {
-                        PrintWarning($"EZPZExtension {version} was downloaded but couldn't be put in place ({ex.Message}). It is saved as {temp}; rename it to {FileName} while the server is stopped.");
-                    }
+                    try { File.Delete(part); } catch { }
+                    PrintWarning($"EZPZExtension {version} was downloaded but couldn't be saved ({ex.Message}). Nothing was changed.");
                     yield break;
                 }
 

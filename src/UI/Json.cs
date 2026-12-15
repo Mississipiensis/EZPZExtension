@@ -213,7 +213,8 @@ namespace EZPZ.UI
         // engines produce the same text. Negative zero prints as 0.
         internal static StringBuilder AppendFloat(StringBuilder sb, float value)
         {
-            if (value == 0f) return sb.Append('0');
+            // NaN and infinity aren't JSON; the client would drop the whole message.
+            if (value == 0f || float.IsNaN(value) || float.IsInfinity(value)) return sb.Append('0');
             int whole = (int)value;
             if (whole == value && whole > -1000000 && whole < 1000000) return AppendInt(sb, whole);
             // Windows repeat the same few hundred values (offsets, colors), so each thread keeps the

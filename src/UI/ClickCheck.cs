@@ -15,7 +15,7 @@ namespace EZPZ.UI
         internal static void Check(BaseContainer root)
         {
             List<BaseContainer> elements = root?.Elements;
-            if (elements == null || elements.Count < 2) return;
+            if (elements == null || elements.Count < 2 || root.UnnamedRoot) return;
             lock (Checked)
             {
                 if (Checked.Count > 2000 || !Checked.Add(root.Name)) return;

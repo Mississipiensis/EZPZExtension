@@ -46,10 +46,26 @@ namespace EZPZ.Discord
             string body = JsonConvert.SerializeObject(message, Settings);
             Interface.Oxide.GetLibrary<WebRequests>().Enqueue(_url, body, (code, text) =>
             {
-                if ((code < 200 || code >= 300) && code != 429)
+                if (code == 429)
+                    WarnRateLimited();
+                else if (code < 200 || code >= 300)
                     Interface.Oxide.LogWarning($"[{_plugin?.Name}] Discord webhook returned {code}: {text}");
                 callback?.Invoke(new Response { Code = code, Body = text });
             }, _plugin, RequestMethod.POST, Headers);
+        }
+
+        private int _rateLimitedAt;
+        private bool _rateLimitedOnce;
+
+        // Discord dropped a message for sending too fast. Said at most once a minute per webhook, so a burst
+        // shows up in the log without filling it.
+        private void WarnRateLimited()
+        {
+            int now = Environment.TickCount;
+            if (_rateLimitedOnce && unchecked(now - _rateLimitedAt) < 60000) return;
+            _rateLimitedOnce = true;
+            _rateLimitedAt = now;
+            Interface.Oxide.LogWarning($"[{_plugin?.Name}] Discord is rate limiting this webhook, so some messages were not delivered. Send fewer at once.");
         }
     }
 
@@ -63,7 +79,8 @@ namespace EZPZ.Discord
 
         public static DiscordMessage Create() => new DiscordMessage();
 
-        public DiscordMessage WithContent(string content) { Content = content; return this; }
+        // Discord takes up to 2000 characters of content; longer text would get the whole message refused.
+        public DiscordMessage WithContent(string content) { Content = content != null && content.Length > 2000 ? content.Substring(0, 2000) : content; return this; }
         public DiscordMessage WithUsername(string username) { Username = username; return this; }
         public DiscordMessage WithAvatarUrl(string url) { AvatarUrl = url; return this; }
 

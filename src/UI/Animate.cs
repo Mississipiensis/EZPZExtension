@@ -38,12 +38,15 @@ namespace EZPZ.UI
         private static object _ticker;
         private static float _now;
 
+        // True while Tick walks the list: a frame that starts or stops animations has it done next frame.
+        private static bool _ticking;
+
         // Runs any animation: frame(t) returns the patches for t, from 0 to 1 (looping animations start
         // over at 1). id names it, so running another with the same id replaces it and Stop ends it.
         public static void Run(BasePlayer player, string id, float seconds, Func<float, EzPatch[]> frame, int fps = 15, bool loop = false)
         {
             if (player == null || frame == null || string.IsNullOrEmpty(id) || seconds <= 0f) return;
-            if (!MainThread.IsCurrent)
+            if (!MainThread.IsCurrent || _ticking)
             {
                 Interface.Oxide.NextTick(() => Run(player, id, seconds, frame, fps, loop));
                 return;
@@ -59,12 +62,29 @@ namespace EZPZ.UI
 
         public static void Stop(BasePlayer player, string id)
         {
-            if (player != null && Active.TryGetValue(player.EzId(), out List<Running> list)) list.RemoveAll(r => r.Id == id);
+            if (player == null) return;
+            if (!MainThread.IsCurrent || _ticking)
+            {
+                Interface.Oxide.NextTick(() => Stop(player, id));
+                return;
+            }
+            if (Active.TryGetValue(player.EzId(), out List<Running> list)) list.RemoveAll(r => r.Id == id);
         }
 
         public static void StopAll(BasePlayer player)
         {
-            if (player != null) Active.Remove(player.EzId());
+            if (player == null) return;
+            if (!MainThread.IsCurrent || _ticking)
+            {
+                Interface.Oxide.NextTick(() => StopAll(player));
+                return;
+            }
+            Active.Remove(player.EzId());
+        }
+
+        internal static void Prune(HashSet<ulong> connected)
+        {
+            if (!_ticking) PlayerKeys.Prune(Active, connected);
         }
 
         internal static int Count(BasePlayer player) => player != null && Active.TryGetValue(player.EzId(), out List<Running> list) ? list.Count : 0;
@@ -98,6 +118,13 @@ namespace EZPZ.UI
         private static void Tick()
         {
             _now += 1f / MaxFps;
+            _ticking = true;
+            try { TickAll(); }
+            finally { _ticking = false; }
+        }
+
+        private static void TickAll()
+        {
             List<ulong> empty = null;
             foreach (KeyValuePair<ulong, List<Running>> pair in Active)
             {

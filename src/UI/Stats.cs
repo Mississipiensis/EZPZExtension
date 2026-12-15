@@ -79,14 +79,14 @@ namespace EZPZ.UI
                 bytes += row.Value.ShowBytes + row.Value.UpdateBytes;
             }
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine($"EZPZ UI sent over the last {(int)span.TotalHours}h {span.Minutes}m: {shows:N0} windows, {updates:N0} updates, {bytes / 1024.0:N0} KB.");
+            sb.AppendLine(FormattableString.Invariant($"EZPZ UI sent over the last {(int)span.TotalHours}h {span.Minutes}m: {shows:N0} windows, {updates:N0} updates, {bytes / 1024.0:N0} KB."));
             sb.AppendLine("Busiest first: window, shows, updates, closes, KB");
             int shown = 0;
             foreach (KeyValuePair<string, Count> row in rows)
             {
                 if (++shown > 25) { sb.AppendLine($"  ...and {rows.Count - 25} more"); break; }
                 Count c = row.Value;
-                sb.AppendLine($"  {row.Key}  {c.Shows:N0}  {c.Updates:N0}  {c.Destroys:N0}  {(c.ShowBytes + c.UpdateBytes) / 1024.0:N1}");
+                sb.AppendLine(FormattableString.Invariant($"  {row.Key}  {c.Shows:N0}  {c.Updates:N0}  {c.Destroys:N0}  {(c.ShowBytes + c.UpdateBytes) / 1024.0:N1}"));
             }
             if (rows.Count == 0) sb.AppendLine("  nothing yet");
             sb.Append("\"ezpz.ui usage <part of a name>\" shows only matching windows; \"ezpz.ui usage reset\" starts the count again.");
@@ -108,7 +108,7 @@ namespace EZPZ.UI
 
         internal static void Check(BaseContainer root)
         {
-            if (root?.Name == null || root.ParentName == null || !Layers.Contains(root.ParentName)) return;
+            if (root?.Name == null || root.UnnamedRoot || root.ParentName == null || !Layers.Contains(root.ParentName)) return;
             lock (Checked)
             {
                 if (Checked.Count > 2000 || !Checked.Add(root.Name)) return;

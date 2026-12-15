@@ -24,7 +24,7 @@ namespace EZPZ.UI
     {
         private sealed class TabInfo
         {
-            public string Key, Label;
+            public string Key, Given, Label;
             public Anchor ButtonAnchor;
             public Offset ButtonOffset;
             public Action<BaseContainer> Draw;
@@ -70,7 +70,7 @@ namespace EZPZ.UI
 
         public EzTabs Tab(string key, string label, Anchor buttonAnchor, Offset buttonOffset, Action<BaseContainer> draw)
         {
-            _tabs.Add(new TabInfo { Key = CommandCallbackHandler.Clean(key), Label = label, ButtonAnchor = buttonAnchor, ButtonOffset = buttonOffset, Draw = draw });
+            _tabs.Add(new TabInfo { Key = CommandCallbackHandler.Clean(key), Given = key, Label = label, ButtonAnchor = buttonAnchor, ButtonOffset = buttonOffset, Draw = draw });
             return this;
         }
 
@@ -83,7 +83,7 @@ namespace EZPZ.UI
         public void Build(BasePlayer player, string openKey = null)
         {
             if (_tabs.Count == 0) return;
-            openKey ??= _tabs[0].Key;
+            openKey = KeyOf(openKey) ?? _tabs[0].Key;
             foreach (TabInfo tab in _tabs)
             {
                 BaseContainer holder = BaseContainer.Create(_window, _contentAnchor, Place(tab.Key == openKey)).WithName(HolderName(tab.Key));
@@ -105,6 +105,13 @@ namespace EZPZ.UI
         public bool Switch(BasePlayer player, string key)
         {
             if (player == null || string.IsNullOrEmpty(key)) return false;
+            if (!MainThread.IsCurrent)
+            {
+                Oxide.Core.Interface.Oxide.NextTick(() => Switch(player, key));
+                return true;
+            }
+            key = KeyOf(key);
+            if (key == null) return false;
             string slot = player.EzId() + "/" + _id;
             Open.TryGetValue(slot, out string current);
             if (current == key) return true;
@@ -113,7 +120,9 @@ namespace EZPZ.UI
             {
                 bool open = tab.Key == key;
                 if (!open && tab.Key != current && current != null) continue;
-                patches.Add(EzPatch.Rect(HolderName(tab.Key), _contentAnchor, Place(open)));
+                EzPatch place = EzPatch.Rect(HolderName(tab.Key), _contentAnchor, Place(open));
+                if ((_window.Root ?? _window).Scalable) place.ScaleForPlayer();
+                patches.Add(place);
                 patches.Add(EzPatch.ButtonColor(ButtonName(tab.Key), open ? ActiveColor : IdleColor));
             }
             Open[slot] = key;
@@ -123,6 +132,17 @@ namespace EZPZ.UI
         }
 
         public static string OpenTab(BasePlayer player, string id) => player != null && Open.TryGetValue(player.EzId() + "/" + id, out string key) ? key : null;
+
+        // The stored key of a tab, given as added (before cleaning) or as stored; null when there is no such tab.
+        private string KeyOf(string key)
+        {
+            if (key == null) return null;
+            foreach (TabInfo tab in _tabs)
+                if (tab.Key == key || tab.Given == key) return tab.Key;
+            return null;
+        }
+
+        internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(Open, connected);
 
         private Offset Place(bool open) => open ? _contentOffset : _contentOffset + new Offset(Parked, 0f, Parked, 0f);
     }

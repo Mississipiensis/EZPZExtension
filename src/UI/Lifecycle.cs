@@ -46,10 +46,19 @@ namespace EZPZ.UI
 
         internal static void Forget(BasePlayer player, string name)
         {
-            if (player == null || !Players.TryGetValue(player.EzId(), out PlayerWindows p)) return;
+            if (player == null) return;
+            // Also when the window isn't HideOnDeath: this cancels a pending RedrawOnce.
+            ShowCount.Remove(player.EzId() + "/" + name);
+            if (!Players.TryGetValue(player.EzId(), out PlayerWindows p)) return;
             p.Windows.Remove(name);
             if (p.Windows.Count == 0) Players.Remove(player.EzId());
-            ShowCount.Remove(player.EzId() + "/" + name);
+        }
+
+        internal static void Prune(HashSet<ulong> connected)
+        {
+            if (_checking) return;
+            PlayerKeys.Prune(ShowCount, connected);
+            PlayerKeys.Prune(Players, connected);
         }
 
         internal static void Shown(BasePlayer player, BaseContainer root, string json)
@@ -74,9 +83,17 @@ namespace EZPZ.UI
         }
 
         private static readonly List<ulong> Gone = new List<ulong>();
+        private static bool _checking;
 
         // Five times a second: hide on death, bring back once the player is alive and awake again.
         private static void Check()
+        {
+            _checking = true;
+            try { CheckAll(); }
+            finally { _checking = false; }
+        }
+
+        private static void CheckAll()
         {
             Gone.Clear();
             foreach (KeyValuePair<ulong, PlayerWindows> pair in Players)
@@ -117,6 +134,87 @@ namespace EZPZ.UI
                 if (keys != null) foreach (string key in keys) ShowCount.Remove(key);
             }
             if (ShowCount.Count > 50000) ShowCount.Clear();
+        }
+    }
+
+    // The windows each player has open, so closing one also stops the animations and countdowns
+    // running on its parts. A window is kept until it is closed through EzUI, shown again under the
+    // same name, or the player leaves.
+    internal static class OpenWindows
+    {
+        private static readonly Dictionary<ulong, Dictionary<string, BaseContainer>> ByPlayer = new Dictionary<ulong, Dictionary<string, BaseContainer>>();
+
+        internal static void Shown(BasePlayer player, BaseContainer root)
+        {
+            if (root.Elements == null || root.Elements.Count < 2) return;
+            if (!ByPlayer.TryGetValue(player.EzId(), out Dictionary<string, BaseContainer> open))
+                ByPlayer[player.EzId()] = open = new Dictionary<string, BaseContainer>();
+            open[root.Name] = root;
+        }
+
+        internal static void Closed(BasePlayer player, string name)
+        {
+            if (!ByPlayer.TryGetValue(player.EzId(), out Dictionary<string, BaseContainer> open) || !open.TryGetValue(name, out BaseContainer root)) return;
+            open.Remove(name);
+            if (open.Count == 0) ByPlayer.Remove(player.EzId());
+            if (EzAnimate.Count(player) == 0 && !EzCountdown.AnyFor(player)) return;
+            foreach (BaseContainer element in root.Elements)
+            {
+                if (element == root || string.IsNullOrEmpty(element.Name)) continue;
+                EzAnimate.Stop(player, element.Name);
+                EzCountdown.Stop(player, element.Name);
+            }
+        }
+
+        internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(ByPlayer, connected);
+    }
+
+    // Drops what EZPZ keeps for players who have left. Keys are a Steam ID, or "<Steam ID>/<name>".
+    // CommandCallbackHandler.Prune runs this about once a minute, on every host.
+    internal static class PlayerKeys
+    {
+        internal static void Prune<T>(Dictionary<ulong, T> map, HashSet<ulong> connected)
+        {
+            if (map.Count == 0) return;
+            List<ulong> gone = null;
+            foreach (ulong id in map.Keys)
+                if (!connected.Contains(id)) (gone ??= new List<ulong>()).Add(id);
+            if (gone != null) foreach (ulong id in gone) map.Remove(id);
+        }
+
+        internal static void Prune<T>(Dictionary<string, T> map, HashSet<ulong> connected)
+        {
+            if (map.Count == 0) return;
+            List<string> gone = null;
+            foreach (string key in map.Keys)
+                if (!IsConnected(key, connected)) (gone ??= new List<string>()).Add(key);
+            if (gone != null) foreach (string key in gone) map.Remove(key);
+        }
+
+        internal static void Prune(HashSet<string> set, HashSet<ulong> connected)
+        {
+            if (set.Count > 0) set.RemoveWhere(key => !IsConnected(key, connected));
+        }
+
+        private static bool IsConnected(string key, HashSet<ulong> connected)
+        {
+            int slash = key.IndexOf('/');
+            return ulong.TryParse(slash < 0 ? key : key.Substring(0, slash), out ulong id) && connected.Contains(id);
+        }
+
+        // Everything per player, in one pass.
+        internal static void PruneAll(HashSet<ulong> connected)
+        {
+            Lifecycle.Prune(connected);
+            EzTabs.Prune(connected);
+            EzInputs.Prune(connected);
+            EzCountdown.Prune(connected);
+            ClickGuard.Prune(connected);
+            EzToast.Prune(connected);
+            EzAnimate.Prune(connected);
+            EzVitals.Prune(connected);
+            UiDebug.Prune(connected);
+            OpenWindows.Prune(connected);
         }
     }
 

@@ -117,6 +117,7 @@ namespace EZPZ.UI
     {
         public Vector2 Min, Max;
         internal string MinText, MaxText;
+        private Vector2 _textMin, _textMax;
 
         public static readonly Anchor TopLeft = new Anchor(0f, 1f, 0f, 1f);
         public static readonly Anchor TopCenter = new Anchor(0.5f, 1f, 0.5f, 1f);
@@ -145,10 +146,13 @@ namespace EZPZ.UI
             Max = max;
             MinText = Json.Floats(min.x, min.y);
             MaxText = Json.Floats(max.x, max.y);
+            _textMin = min;
+            _textMax = max;
         }
 
-        internal string MinString => MinText ?? Json.Floats(Min.x, Min.y);
-        internal string MaxString => MaxText ?? Json.Floats(Max.x, Max.y);
+        // The text made at construction, unless Min or Max were changed since.
+        internal string MinString => MinText != null && Min.x == _textMin.x && Min.y == _textMin.y ? MinText : Json.Floats(Min.x, Min.y);
+        internal string MaxString => MaxText != null && Max.x == _textMax.x && Max.y == _textMax.y ? MaxText : Json.Floats(Max.x, Max.y);
 
         public override string ToString() => MinString + " " + MaxString;
     }

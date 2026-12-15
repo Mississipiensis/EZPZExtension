@@ -56,7 +56,8 @@ namespace EZPZ.UI
 
         internal void InitRoot(string name, string parent, Anchor anchor, Offset offset)
         {
-            Name = string.IsNullOrEmpty(name) ? NewName() : name;
+            UnnamedRoot = string.IsNullOrEmpty(name);
+            Name = UnnamedRoot ? NewName() : name;
             ParentName = parent;
             Anchor = anchor;
             Offset = offset;
@@ -265,6 +266,9 @@ namespace EZPZ.UI
         internal EzDraggable Draggable;
         internal string SlotFilter;
         internal bool Scalable;
+
+        // A window created without a name, so it got a random one; the once-per-window checks skip it.
+        internal bool UnnamedRoot;
 
         // Lays out one page of items with the given layout group and calls create for each one with
         // the item's index in the full list, the item, this container, and the cell's anchor and offset.

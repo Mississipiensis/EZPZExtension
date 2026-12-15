@@ -51,7 +51,7 @@ root.ScaleForPlayer();              // this window follows it
 
 - **What scales:** offsets and font sizes. Anchors don't, since they are already fractions of the screen.
 - **Several players:** `EzUI.Show(players, window)` builds the window once per size in use.
-- **Patches:** `EzPatch.Rect` offsets are sent as given, without scaling.
+- **Patches:** patches are sent as given unless you add `.ScaleForPlayer()` to them, which scales their offsets and font sizes the same way. `EzTabs` does it on its own for a scaled window.
 
 ## Phrases in Windows
 

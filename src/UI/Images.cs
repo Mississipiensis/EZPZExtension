@@ -28,6 +28,16 @@ namespace EZPZ.UI
         private static readonly Dictionary<string, string> Loaded = new Dictionary<string, string>();
         private static readonly Dictionary<string, EzFlipbook> LoadedGifs = new Dictionary<string, EzFlipbook>();
 
+        // Calls waiting on a download already under way, so the same URL is fetched once at a time.
+        private static readonly Dictionary<string, List<Action<string>>> Waiting = new Dictionary<string, List<Action<string>>>();
+        private static readonly Dictionary<string, List<Action<EzFlipbook>>> WaitingGifs = new Dictionary<string, List<Action<EzFlipbook>>>();
+
+        // A URL that failed isn't tried again for this long, so a dead link costs one try, not one per use.
+        public static float RetryAfterSeconds = 300f;
+        private static readonly Dictionary<string, int> FailedAt = new Dictionary<string, int>();
+
+        private static bool _storeWarned;
+
         // Stores PNG or JPG bytes and returns the id for WithPNG. Main thread only.
         public static string Store(byte[] image)
         {
@@ -36,8 +46,17 @@ namespace EZPZ.UI
             if (!png && !ImageCodec.IsJpg(image)) return null;
             CommunityEntity owner = CommunityEntity.ServerInstance;
             if (owner?.net == null) return null;
-            uint crc = StoreBytes(owner, image, png);
-            return crc == 0 ? null : crc.ToString();
+            try
+            {
+                uint crc = StoreBytes(owner, image);
+                return crc == 0 ? null : crc.ToString();
+            }
+            catch (Exception ex)
+            {
+                if (!_storeWarned) Interface.Oxide.LogWarning($"[EZPZ] Images can't be stored on this game build: {ex.Message}");
+                _storeWarned = true;
+                return null;
+            }
         }
 
         // Downloads an image once and calls back on the main thread with its id, or null.
@@ -45,11 +64,17 @@ namespace EZPZ.UI
         {
             if (string.IsNullOrEmpty(url)) { done?.Invoke(null); return; }
             if (Loaded.TryGetValue(url, out string known)) { done?.Invoke(known); return; }
+            if (RecentlyFailed(url)) { done?.Invoke(null); return; }
+            if (Waiting.TryGetValue(url, out List<Action<string>> waiting)) { waiting.Add(done); return; }
+            Waiting[url] = new List<Action<string>> { done };
             Fetch(url, bytes =>
             {
                 string id = bytes == null ? null : Store(bytes);
                 if (id != null) Loaded[url] = id;
-                done?.Invoke(id);
+                else Failed(url);
+                if (!Waiting.TryGetValue(url, out List<Action<string>> calls)) return;
+                Waiting.Remove(url);
+                foreach (Action<string> call in calls) Run(call, id);
             });
         }
 
@@ -59,11 +84,38 @@ namespace EZPZ.UI
         {
             if (string.IsNullOrEmpty(url)) { done?.Invoke(null); return; }
             if (LoadedGifs.TryGetValue(url, out EzFlipbook known)) { done?.Invoke(known); return; }
+            if (RecentlyFailed(url)) { done?.Invoke(null); return; }
+            if (WaitingGifs.TryGetValue(url, out List<Action<EzFlipbook>> waiting)) { waiting.Add(done); return; }
+            WaitingGifs[url] = new List<Action<EzFlipbook>> { done };
             Fetch(url, bytes => FromGif(bytes, book =>
             {
                 if (book != null) LoadedGifs[url] = book;
-                done?.Invoke(book);
+                else Failed(url);
+                if (!WaitingGifs.TryGetValue(url, out List<Action<EzFlipbook>> calls)) return;
+                WaitingGifs.Remove(url);
+                foreach (Action<EzFlipbook> call in calls) Run(call, book);
             }));
+        }
+
+        private static bool RecentlyFailed(string url)
+        {
+            if (!FailedAt.TryGetValue(url, out int at)) return false;
+            if (unchecked(Environment.TickCount - at) < RetryAfterSeconds * 1000f) return true;
+            FailedAt.Remove(url);
+            return false;
+        }
+
+        private static void Failed(string url)
+        {
+            if (FailedAt.Count > 10000) FailedAt.Clear();
+            FailedAt[url] = Environment.TickCount;
+        }
+
+        // One plugin's callback failing doesn't keep the others waiting on the same image from theirs.
+        private static void Run<T>(Action<T> call, T result)
+        {
+            try { call?.Invoke(result); }
+            catch (Exception ex) { Interface.Oxide.LogException("[EZPZ] An image callback failed", ex); }
         }
 
         // Splits GIF bytes into a flipbook. Decoding runs in the background; the callback is on the main thread.
@@ -127,8 +179,19 @@ namespace EZPZ.UI
                         long? length = response.Content.Headers.ContentLength;
                         if (response.IsSuccessStatusCode && (length == null || length <= maxBytes))
                         {
-                            byte[] data = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
-                            if (data.Length <= maxBytes) bytes = data;
+                            // Read with a cap: a reply that doesn't say its size stops at the limit, not at whatever it sends.
+                            using (System.IO.Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            using (System.IO.MemoryStream data = new System.IO.MemoryStream())
+                            {
+                                byte[] buffer = new byte[81920];
+                                int read;
+                                while ((read = await stream.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
+                                {
+                                    if (data.Length + read > maxBytes) { data.SetLength(0); break; }
+                                    data.Write(buffer, 0, read);
+                                }
+                                if (data.Length > 0) bytes = data.ToArray();
+                            }
                         }
                     }
                 }
@@ -141,8 +204,10 @@ namespace EZPZ.UI
         }
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static uint StoreBytes(CommunityEntity owner, byte[] image, bool png)
-            => FileStorage.server.StoreByCrc(owner.net.ID, png ? FileStorage.Type.png : FileStorage.Type.jpg, image);
+        // Stored as png whatever the format: windows ask for png files (WithPNG), and the game finds a file by its
+        // id and type. The client reads JPG bytes either way, the same as ImageLibrary relies on.
+        private static uint StoreBytes(CommunityEntity owner, byte[] image)
+            => FileStorage.server.StoreByCrc(owner.net.ID, FileStorage.Type.png, image);
     }
 
     // The frames of an animated image, stored on the server, played on a RawImage or Image by name.
@@ -176,7 +241,8 @@ namespace EZPZ.UI
             int last = -1;
             Func<float, EzPatch[]> frame = t =>
             {
-                int ms = (int)(t * total) % total;
+                // A counted run ends on its last frame.
+                int ms = t >= 1f ? total - 1 : (int)(t * total) % total;
                 int index = Array.BinarySearch(starts, ms);
                 if (index < 0) index = ~index - 1;
                 index = Math.Max(0, Math.Min(Frames.Count - 1, index));
@@ -184,7 +250,9 @@ namespace EZPZ.UI
                 last = index;
                 return new[] { rawImage ? EzPatch.RawImagePng(name, Frames[index]) : EzPatch.ImagePng(name, Frames[index]) };
             };
-            if (loops > 0) EzAnimate.Run(player, name, Seconds * loops, t => frame(t * loops % 1f), EzAnimate.MaxFps);
+            // Counted runs are cut to the longest an animation may last, in whole loops, so each loop keeps its speed.
+            if (loops > 0) loops = Math.Max(1, Math.Min(loops, (int)(EzAnimate.MaxSeconds / Math.Max(0.05f, Seconds))));
+            if (loops > 0) EzAnimate.Run(player, name, Seconds * loops, t => frame(t >= 1f ? 1f : t * loops % 1f), EzAnimate.MaxFps);
             else EzAnimate.Run(player, name, Seconds, frame, EzAnimate.MaxFps, true);
         }
     }

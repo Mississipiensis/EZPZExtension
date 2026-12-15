@@ -113,7 +113,11 @@ namespace EZPZ
             }
             catch (Exception ex)
             {
-                Interface.Oxide.LogWarning($"[EZPZ] {_file.Filename} could not be read, so everyone starts on the defaults: {ex.Message}");
+                // The next save writes over it, so keep the damaged file to fix and copy back.
+                string backup = _file.Filename + ".bad";
+                try { System.IO.File.Copy(_file.Filename, backup, true); } catch { backup = null; }
+                Interface.Oxide.LogWarning($"[EZPZ] {_file.Filename} could not be read, so everyone starts on the defaults: {ex.Message}"
+                    + (backup != null ? $" The file was kept as {backup}." : ""));
                 _rows = new Dictionary<ulong, Row>();
             }
             // A row with no data or with default data is not needed.

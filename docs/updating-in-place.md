@@ -23,8 +23,22 @@ All patches go to the player in one message.
 | `EzPatch.ButtonColor(name, color)` | A button's color |
 | `EzPatch.Rect(name, anchor, offset)` | An element's position and size; all four values are sent |
 | `EzPatch.Lines(name, text, lines, color?)` | The labels of a text drawn with `SplitLines(lines)` |
+| `EzPatch.ImagePng(name, id)` / `RawImagePng(name, id)` | The stored image an image or raw image shows |
 
-Several changes to one element: `EzPatch.Element("x").WithText("5").WithRect(anchor, offset)`.
+Several changes to one element: `EzPatch.Element("x").WithText("5").WithRect(anchor, offset)`. Changes to the same part go out together, and setting one value twice keeps the last.
+
+| On `EzPatch.Element(name)` | Changes |
+|---|---|
+| `WithText`, `WithTextColor`, `WithFontSize`, `WithFont`, `WithAlign`, `WithOverflow` | A text element |
+| `WithImageColor`, `WithImagePng`, `WithSprite`, `WithMaterial`, `WithImageType`, `WithItem(itemId, skinId)` | An image |
+| `WithRawImageColor`, `WithRawImagePng`, `WithRawImageSprite`, `WithUrl`, `WithSteamAvatar(steamId)` | A raw image |
+| `WithButtonColor`, `WithCommand`, `WithClose`, `WithButtonSprite` | A button |
+| `WithOutline(color, distance?)` | An outline |
+| `WithRect(anchor, offset, rotation?)` | Position, size and turn |
+
+## Windows at the Player's Size
+
+A window shown with `ScaleForPlayer` was drawn with its offsets and font sizes multiplied by the player's UI size. Add `.ScaleForPlayer()` to patches for it, so a moved element or a new font size lands where the window would have drawn it. `EzTabs` does this itself.
 
 ## Many Players
 
@@ -38,7 +52,7 @@ EzUI.Update(BasePlayer.activePlayerList, EzPatch.Text("event.timer", "2:00"));
 ## Rules for Patching
 
 - **Fixed names:** give every element you will patch a fixed name with `WithName`, or create it with a name.
-- **Same element type:** a text patch only changes text elements, an image patch only images, and so on.
+- **Same element type:** a text patch only changes text elements, an image patch only images, and so on. Only patch parts the element was drawn with; a patch for a part it doesn't have may add one.
 - **No fades:** patches never replay a fade-in.
 - **Switching views:** draw every view when the window opens, each in its own named holder, park the hidden ones off screen (an offset x of 5000), and on a click patch the holders' rects and the buttons' colors. Nothing is redrawn.
 - **Click areas:** a fully clear image still catches clicks. Draw full-size holders before the buttons they overlap, or the buttons stop responding.

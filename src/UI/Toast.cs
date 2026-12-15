@@ -119,6 +119,10 @@ namespace EZPZ.UI
                 .WithColor(textColor)
                 .WithAlignment(TextAnchor.MiddleLeft)
                 .WithWrapMode(VerticalWrapMode.Overflow);
+            // Never over the death screen: a toast that comes during it is dropped, and one showing when
+            // the player dies is taken down and not brought back.
+            if (player.IsDead()) return false;
+            toast.HideOnDeath(_ => { });
             if (!EzUI.Show(player, toast)) return false;
 
             int id = ++_shown;
@@ -157,19 +161,26 @@ namespace EZPZ.UI
                 Show(player, text, background, textColor, seconds, icon, fadeOut);
                 return;
             }
-            if (!Queues.TryGetValue(player.EzId(), out Queue<System.Action> waiting)) Queues[player.EzId()] = waiting = new Queue<System.Action>();
+            if (!Queues.TryGetValue(player.EzId(), out Queue<System.Func<bool>> waiting)) Queues[player.EzId()] = waiting = new Queue<System.Func<bool>>();
             if (waiting.Count < MaxQueued) waiting.Enqueue(() => Show(player, text, background, textColor, seconds, icon, fadeOut));
+        }
+
+        internal static void Prune(HashSet<ulong> connected)
+        {
+            PlayerKeys.Prune(Queues, connected);
+            PlayerKeys.Prune(Current, connected);
         }
 
         public const int MaxQueued = 8;
 
-        private static readonly Dictionary<ulong, Queue<System.Action>> Queues = new Dictionary<ulong, Queue<System.Action>>();
+        private static readonly Dictionary<ulong, Queue<System.Func<bool>>> Queues = new Dictionary<ulong, Queue<System.Func<bool>>>();
 
         private static void Next(BasePlayer player)
         {
-            if (player == null || Current.ContainsKey(player.EzId()) || !Queues.TryGetValue(player.EzId(), out Queue<System.Action> waiting)) return;
+            if (player == null || Current.ContainsKey(player.EzId()) || !Queues.TryGetValue(player.EzId(), out Queue<System.Func<bool>> waiting)) return;
             if (waiting.Count == 0 || !player.IsConnected) { Queues.Remove(player.EzId()); return; }
-            waiting.Dequeue()();
+            // A toast that can't show (the player died, or a plugin blocked it) makes way for the next.
+            while (waiting.Count > 0 && !waiting.Dequeue()()) { }
             if (waiting.Count == 0) Queues.Remove(player.EzId());
         }
 

@@ -44,7 +44,9 @@ namespace EZPZ.UI
                 Shown(player, root, registerCallbacks);
                 return true;
             }
+            CommandCallbackHandler.PruneIfDue();
             if (!UiPath.Add(player, json)) return false;
+            OpenWindows.Shown(player, root);
             UiDebug.Record(player, root.Name, json.Length);
             UiStats.Shown(root.Name, json.Length);
             Shown(player, root, registerCallbacks);
@@ -127,7 +129,12 @@ namespace EZPZ.UI
         public static bool Update(BasePlayer player, params EzPatch[] patches)
         {
             if (player == null || patches == null || patches.Length == 0) return false;
-            string json = EzPatch.ToJson(patches);
+            if (!MainThread.IsCurrent)
+            {
+                Interface.Oxide.NextTick(() => Update(player, patches));
+                return true;
+            }
+            string json = EzPatch.ToJson(EzPatch.AnyScalable(patches) ? EzScale.Of(player) : 1f, patches);
             bool sent = Send(player, json);
             if (sent) UiStats.Updated(patches[0]?.Name, json.Length, 1);
             return sent;
@@ -136,6 +143,28 @@ namespace EZPZ.UI
         public static int Update(IEnumerable<BasePlayer> players, params EzPatch[] patches)
         {
             if (players == null || patches == null || patches.Length == 0) return 0;
+            if (!MainThread.IsCurrent)
+            {
+                List<BasePlayer> copy = new List<BasePlayer>(players);
+                Interface.Oxide.NextTick(() => Update(copy, patches));
+                return 0;
+            }
+            if (EzPatch.AnyScalable(patches))
+            {
+                // Built once per UI size in use, like Show.
+                int count = 0;
+                Dictionary<float, string> bySize = new Dictionary<float, string>();
+                foreach (BasePlayer player in players)
+                {
+                    if (player?.net?.connection == null) continue;
+                    float scale = EzScale.Of(player);
+                    if (!bySize.TryGetValue(scale, out string own)) bySize[scale] = own = EzPatch.ToJson(scale, patches);
+                    if (!Send(player, own)) continue;
+                    count++;
+                    UiStats.Updated(patches[0]?.Name, own.Length, 1);
+                }
+                return count;
+            }
             string json = EzPatch.ToJson(patches);
             int sent = Send(players, json);
             if (sent > 0) UiStats.Updated(patches[0]?.Name, json.Length, sent);
@@ -157,6 +186,7 @@ namespace EZPZ.UI
             Lifecycle.Forget(player, name);
             EzAnimate.Stop(player, name);
             EzCountdown.Stop(player, name);
+            OpenWindows.Closed(player, name);
             UiStats.Destroyed(name);
             return UiPath.Destroy(player, name);
         }
@@ -197,6 +227,7 @@ namespace EZPZ.UI
                 Lifecycle.Forget(player, name);
                 EzAnimate.Stop(player, name);
                 EzCountdown.Stop(player, name);
+                OpenWindows.Closed(player, name);
                 any |= UiPath.Destroy(player, name);
             }
             return any;
@@ -474,6 +505,10 @@ namespace EZPZ.UI
             Set(_store, player.EzId(), Clean(name), callback, null);
         }
 
+        // The same, listed under a window name so ForgetWindow drops it. Main thread only.
+        internal void RegisterCommand(BasePlayer player, string name, string window, Action<ConsoleSystem.Arg> callback)
+            => Set(_store, player.EzId(), Clean(name), callback, window);
+
         public void RegisterSecureCommand(BasePlayer player, string name, Action<ConsoleSystem.Arg> callback) => RegisterCommand(player, name, callback);
 
         // Forgets every callback this plugin holds for a player, for example when they disconnect.
@@ -545,7 +580,7 @@ namespace EZPZ.UI
         }
 
         // Drops the callbacks of players who are no longer connected, at most once a minute.
-        private static void PruneIfDue()
+        internal static void PruneIfDue()
         {
             int now = Environment.TickCount;
             if (unchecked(now - _lastPrune) < PruneIntervalMs) return;
@@ -555,10 +590,10 @@ namespace EZPZ.UI
 
         internal static void Prune()
         {
-            if (ByPlugin.Count == 0) return;
             HashSet<ulong> connected = new HashSet<ulong>();
             foreach (BasePlayer player in BasePlayer.activePlayerList)
                 if (player != null && player.net?.connection != null) connected.Add(player.EzId());
+            PlayerKeys.PruneAll(connected);
             List<ulong> gone = null;
             foreach (CommandCallbackHandler handler in ByPlugin.Values)
             {

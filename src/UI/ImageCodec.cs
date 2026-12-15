@@ -69,6 +69,8 @@ namespace EZPZ.UI
                 int w = data[pos + 4] | data[pos + 5] << 8, h = data[pos + 6] | data[pos + 7] << 8;
                 int imageFlags = data[pos + 8];
                 pos += 9;
+                // A frame may hang past the canvas and is clipped, but never larger than the canvas in all.
+                if (w <= 0 || h <= 0 || (long)w * h > (long)width * height) break;
                 byte[] table = globalTable;
                 if ((imageFlags & 0x80) != 0)
                 {

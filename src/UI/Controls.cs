@@ -40,13 +40,16 @@ namespace EZPZ.UI
     {
         private static readonly Dictionary<string, int> Last = new Dictionary<string, int>();
 
+        internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(Last, connected);
+
         internal static bool Allow(BasePlayer player, string key, float cooldown)
         {
             if (player == null) return false;
             string slot = player.EzId() + "/" + key;
             int now = Environment.TickCount;
             if (Last.TryGetValue(slot, out int last) && unchecked(now - last) < cooldown * 1000f) return false;
-            if (Last.Count > 20000) Last.Clear();
+            // Players who leave are dropped by Prune; this only stops a runaway plugin.
+            if (Last.Count > 200000) Last.Clear();
             Last[slot] = now;
             return true;
         }
