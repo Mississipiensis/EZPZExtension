@@ -43,7 +43,7 @@ namespace EZPZ.UI
         internal static bool Allow(BasePlayer player, string key, float cooldown)
         {
             if (player == null) return false;
-            string slot = player.userID + "/" + key;
+            string slot = player.EzId() + "/" + key;
             int now = Environment.TickCount;
             if (Last.TryGetValue(slot, out int last) && unchecked(now - last) < cooldown * 1000f) return false;
             if (Last.Count > 20000) Last.Clear();

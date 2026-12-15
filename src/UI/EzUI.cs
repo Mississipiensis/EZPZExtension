@@ -88,9 +88,9 @@ namespace EZPZ.UI
         {
             // With DestroyExisting the client drops the old copy first, so its old callbacks can't be
             // clicked any more and go too, even when the new copy has none.
-            if (root.DestroyFirst) CommandCallbackHandler.ForgetWindow(player.userID, root.Name);
+            if (root.DestroyFirst) CommandCallbackHandler.ForgetWindow(player.EzId(), root.Name);
             if (registerCallbacks && root.Callbacks != null)
-                CommandCallbackHandler.Register(player.userID, root.Name, root.Callbacks);
+                CommandCallbackHandler.Register(player.EzId(), root.Name, root.Callbacks);
         }
 
         // Sends JSON that is already built, such as a window memoized with ToJson or a patch from
@@ -153,7 +153,7 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => Destroy(player, name));
                 return true;
             }
-            CommandCallbackHandler.ForgetWindow(player.userID, name);
+            CommandCallbackHandler.ForgetWindow(player.EzId(), name);
             Lifecycle.Forget(player, name);
             EzAnimate.Stop(player, name);
             EzCountdown.Stop(player, name);
@@ -193,7 +193,7 @@ namespace EZPZ.UI
             foreach (string name in names)
             {
                 if (string.IsNullOrEmpty(name)) continue;
-                CommandCallbackHandler.ForgetWindow(player.userID, name);
+                CommandCallbackHandler.ForgetWindow(player.EzId(), name);
                 Lifecycle.Forget(player, name);
                 EzAnimate.Stop(player, name);
                 EzCountdown.Stop(player, name);
@@ -471,7 +471,7 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => RegisterCommand(player, name, callback));
                 return;
             }
-            Set(_store, player.userID, Clean(name), callback, null);
+            Set(_store, player.EzId(), Clean(name), callback, null);
         }
 
         public void RegisterSecureCommand(BasePlayer player, string name, Action<ConsoleSystem.Arg> callback) => RegisterCommand(player, name, callback);
@@ -558,7 +558,7 @@ namespace EZPZ.UI
             if (ByPlugin.Count == 0) return;
             HashSet<ulong> connected = new HashSet<ulong>();
             foreach (BasePlayer player in BasePlayer.activePlayerList)
-                if (player != null && player.net?.connection != null) connected.Add(player.userID);
+                if (player != null && player.net?.connection != null) connected.Add(player.EzId());
             List<ulong> gone = null;
             foreach (CommandCallbackHandler handler in ByPlugin.Values)
             {
@@ -578,7 +578,7 @@ namespace EZPZ.UI
             if (player == null) return true;
             string name = arg.GetString(0);
             if (string.IsNullOrEmpty(name) || name.Length > MaxNameLength) return true;
-            if (!_store.Players.TryGetValue(player.userID, out PlayerCallbacks callbacks)) return true;
+            if (!_store.Players.TryGetValue(player.EzId(), out PlayerCallbacks callbacks)) return true;
             if (!callbacks.ByName.TryGetValue(name, out Entry entry) || entry.Action == null) return true;
             try
             {

@@ -122,16 +122,16 @@ namespace EZPZ.UI
             if (!EzUI.Show(player, toast)) return false;
 
             int id = ++_shown;
-            Current[player.userID] = id;
+            Current[player.EzId()] = id;
             Timers.Once(seconds, () =>
             {
                 // Only the toast still showing goes away; a newer one keeps its own time.
-                if (!Current.TryGetValue(player.userID, out int showing) || showing != id) return;
-                Current.Remove(player.userID);
-                if (player == null || !player.IsConnected) { Queues.Remove(player?.userID ?? 0UL); return; }
+                if (!Current.TryGetValue(player.EzId(), out int showing) || showing != id) return;
+                Current.Remove(player.EzId());
+                if (player == null || !player.IsConnected) { Queues.Remove(player?.EzId() ?? 0UL); return; }
                 EzUI.DestroyAll(player, toast);
                 // The next queued toast waits for this one's fade out.
-                if (Queues.ContainsKey(player.userID)) Timers.Once(fadeOut, () => Next(player));
+                if (Queues.ContainsKey(player.EzId())) Timers.Once(fadeOut, () => Next(player));
             });
             return true;
         }
@@ -152,12 +152,12 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => Queue(player, text, background, textColor, seconds, icon, fadeOut));
                 return;
             }
-            if (!Current.ContainsKey(player.userID))
+            if (!Current.ContainsKey(player.EzId()))
             {
                 Show(player, text, background, textColor, seconds, icon, fadeOut);
                 return;
             }
-            if (!Queues.TryGetValue(player.userID, out Queue<System.Action> waiting)) Queues[player.userID] = waiting = new Queue<System.Action>();
+            if (!Queues.TryGetValue(player.EzId(), out Queue<System.Action> waiting)) Queues[player.EzId()] = waiting = new Queue<System.Action>();
             if (waiting.Count < MaxQueued) waiting.Enqueue(() => Show(player, text, background, textColor, seconds, icon, fadeOut));
         }
 
@@ -167,10 +167,10 @@ namespace EZPZ.UI
 
         private static void Next(BasePlayer player)
         {
-            if (player == null || Current.ContainsKey(player.userID) || !Queues.TryGetValue(player.userID, out Queue<System.Action> waiting)) return;
-            if (waiting.Count == 0 || !player.IsConnected) { Queues.Remove(player.userID); return; }
+            if (player == null || Current.ContainsKey(player.EzId()) || !Queues.TryGetValue(player.EzId(), out Queue<System.Action> waiting)) return;
+            if (waiting.Count == 0 || !player.IsConnected) { Queues.Remove(player.EzId()); return; }
             waiting.Dequeue()();
-            if (waiting.Count == 0) Queues.Remove(player.userID);
+            if (waiting.Count == 0) Queues.Remove(player.EzId());
         }
 
         // The game draws the toast text at 15 with TextMesh Pro; the UI text that CUI uses renders

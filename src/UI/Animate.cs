@@ -50,7 +50,7 @@ namespace EZPZ.UI
             }
             fps = Math.Max(1, Math.Min(MaxFps, fps));
             if (!loop) seconds = Math.Min(seconds, MaxSeconds);
-            if (!Active.TryGetValue(player.userID, out List<Running> list)) Active[player.userID] = list = new List<Running>();
+            if (!Active.TryGetValue(player.EzId(), out List<Running> list)) Active[player.EzId()] = list = new List<Running>();
             list.RemoveAll(r => r.Id == id);
             if (list.Count >= MaxPerPlayer) list.RemoveAt(0);
             list.Add(new Running { Player = player, Id = id, Frame = frame, Seconds = seconds, Interval = 1f / fps, Started = _now, Loop = loop });
@@ -59,18 +59,18 @@ namespace EZPZ.UI
 
         public static void Stop(BasePlayer player, string id)
         {
-            if (player != null && Active.TryGetValue(player.userID, out List<Running> list)) list.RemoveAll(r => r.Id == id);
+            if (player != null && Active.TryGetValue(player.EzId(), out List<Running> list)) list.RemoveAll(r => r.Id == id);
         }
 
         public static void StopAll(BasePlayer player)
         {
-            if (player != null) Active.Remove(player.userID);
+            if (player != null) Active.Remove(player.EzId());
         }
 
-        internal static int Count(BasePlayer player) => player != null && Active.TryGetValue(player.userID, out List<Running> list) ? list.Count : 0;
+        internal static int Count(BasePlayer player) => player != null && Active.TryGetValue(player.EzId(), out List<Running> list) ? list.Count : 0;
 
         public static bool IsRunning(BasePlayer player, string id)
-            => player != null && Active.TryGetValue(player.userID, out List<Running> list) && list.Exists(r => r.Id == id);
+            => player != null && Active.TryGetValue(player.EzId(), out List<Running> list) && list.Exists(r => r.Id == id);
 
         // Moves (or resizes) an element from one offset to another.
         public static void Move(BasePlayer player, string name, Anchor anchor, Offset from, Offset to, float seconds, Ease ease = Ease.Out, int fps = 15)

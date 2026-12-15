@@ -30,10 +30,10 @@ namespace EZPZ.UI
 
         internal static void Record(BasePlayer player, string name, int bytes)
         {
-            if (!Recent.TryGetValue(player.userID, out Queue<Sent> queue))
+            if (!Recent.TryGetValue(player.EzId(), out Queue<Sent> queue))
             {
                 if (Recent.Count > 1000) Recent.Clear();
-                Recent[player.userID] = queue = new Queue<Sent>(Keep);
+                Recent[player.EzId()] = queue = new Queue<Sent>(Keep);
             }
             if (queue.Count == Keep) queue.Dequeue();
             queue.Enqueue(new Sent { Name = name, Bytes = bytes, At = DateTime.UtcNow });
@@ -46,11 +46,11 @@ namespace EZPZ.UI
             StringBuilder sb = new StringBuilder();
             sb.AppendLine($"EZPZ UI for {player.displayName} ({player.UserIDString}){(player.IsDead() ? ", dead" : string.Empty)}{(Lifecycle.IsHidden(player) ? ", HUD hidden until respawn" : string.Empty)}");
             sb.AppendLine("Last windows sent (newest last):");
-            if (Recent.TryGetValue(player.userID, out Queue<Sent> queue) && queue.Count > 0)
+            if (Recent.TryGetValue(player.EzId(), out Queue<Sent> queue) && queue.Count > 0)
                 foreach (Sent s in queue) sb.AppendLine($"  {s.At:HH:mm:ss}  {s.Name}  {s.Bytes:N0} bytes");
             else
                 sb.AppendLine("  none since the server started");
-            List<string> callbacks = CommandCallbackHandler.Describe(player.userID);
+            List<string> callbacks = CommandCallbackHandler.Describe(player.EzId());
             sb.AppendLine("Windows with click callbacks:");
             if (callbacks.Count == 0) sb.AppendLine("  none");
             foreach (string line in callbacks) sb.AppendLine("  " + line);
@@ -77,8 +77,8 @@ namespace EZPZ.UI
         private void OnPlayerDisconnected(BasePlayer player, string reason)
         {
             if (player == null) return;
-            UiDebug.Forget(player.userID);
-            EzVitals.Forget(player.userID);
+            UiDebug.Forget(player.EzId());
+            EzVitals.Forget(player.EzId());
         }
 
         // The game's reports of CUI drag and drop, passed to the plugins that asked (see CommandCallbackHandler.OnDrag).

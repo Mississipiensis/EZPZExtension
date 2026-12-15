@@ -46,8 +46,8 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => Set(player, key, vital));
                 return true;
             }
-            if (!Shown.TryGetValue(player.userID, out List<KeyValuePair<string, EzVital>> list))
-                Shown[player.userID] = list = new List<KeyValuePair<string, EzVital>>();
+            if (!Shown.TryGetValue(player.EzId(), out List<KeyValuePair<string, EzVital>> list))
+                Shown[player.EzId()] = list = new List<KeyValuePair<string, EzVital>>();
             int at = list.FindIndex(p => p.Key == key);
             if (at >= 0) list[at] = new KeyValuePair<string, EzVital>(key, vital);
             else if (list.Count < MaxPerPlayer) list.Add(new KeyValuePair<string, EzVital>(key, vital));
@@ -57,7 +57,7 @@ namespace EZPZ.UI
 
         public static bool Remove(BasePlayer player, string key)
         {
-            if (player == null || !Shown.TryGetValue(player.userID, out List<KeyValuePair<string, EzVital>> list)) return false;
+            if (player == null || !Shown.TryGetValue(player.EzId(), out List<KeyValuePair<string, EzVital>> list)) return false;
             if (!MainThread.IsCurrent)
             {
                 Interface.Oxide.NextTick(() => Remove(player, key));
@@ -76,16 +76,16 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => Clear(player));
                 return true;
             }
-            Shown.Remove(player.userID);
+            Shown.Remove(player.EzId());
             return Send(player, new List<KeyValuePair<string, EzVital>>());
         }
 
         // Sends the player's list again, for example after a respawn if the game dropped it.
         public static bool Resend(BasePlayer player)
-            => player != null && Shown.TryGetValue(player.userID, out List<KeyValuePair<string, EzVital>> list) && Send(player, list);
+            => player != null && Shown.TryGetValue(player.EzId(), out List<KeyValuePair<string, EzVital>> list) && Send(player, list);
 
         public static bool Has(BasePlayer player, string key)
-            => player != null && Shown.TryGetValue(player.userID, out List<KeyValuePair<string, EzVital>> list) && list.Exists(p => p.Key == key);
+            => player != null && Shown.TryGetValue(player.EzId(), out List<KeyValuePair<string, EzVital>> list) && list.Exists(p => p.Key == key);
 
         internal static void Forget(ulong playerId) => Shown.Remove(playerId);
 

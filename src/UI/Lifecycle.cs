@@ -32,13 +32,13 @@ namespace EZPZ.UI
         // again or closed in the meantime.
         private static readonly Dictionary<string, int> ShowCount = new Dictionary<string, int>();
 
-        internal static bool IsHidden(BasePlayer player) => player != null && Players.TryGetValue(player.userID, out PlayerWindows p) && p.Hidden;
+        internal static bool IsHidden(BasePlayer player) => player != null && Players.TryGetValue(player.EzId(), out PlayerWindows p) && p.Hidden;
 
         // A window marked HideOnDeath was shown (or held back because the player is dead).
         internal static void Keep(BasePlayer player, BaseContainer root, string json)
         {
-            if (!Players.TryGetValue(player.userID, out PlayerWindows p))
-                Players[player.userID] = p = new PlayerWindows { Player = player, Hidden = player.IsDead() };
+            if (!Players.TryGetValue(player.EzId(), out PlayerWindows p))
+                Players[player.EzId()] = p = new PlayerWindows { Player = player, Hidden = player.IsDead() };
             p.Player = player;
             p.Windows[root.Name] = new Kept { Json = json, Restore = root.OnRestore };
             StartWatching();
@@ -46,15 +46,15 @@ namespace EZPZ.UI
 
         internal static void Forget(BasePlayer player, string name)
         {
-            if (player == null || !Players.TryGetValue(player.userID, out PlayerWindows p)) return;
+            if (player == null || !Players.TryGetValue(player.EzId(), out PlayerWindows p)) return;
             p.Windows.Remove(name);
-            if (p.Windows.Count == 0) Players.Remove(player.userID);
-            ShowCount.Remove(player.userID + "/" + name);
+            if (p.Windows.Count == 0) Players.Remove(player.EzId());
+            ShowCount.Remove(player.EzId() + "/" + name);
         }
 
         internal static void Shown(BasePlayer player, BaseContainer root, string json)
         {
-            string key = player.userID + "/" + root.Name;
+            string key = player.EzId() + "/" + root.Name;
             ShowCount.TryGetValue(key, out int count);
             ShowCount[key] = ++count;
             if (root.RedrawDelay <= 0f) return;

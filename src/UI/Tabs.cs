@@ -98,14 +98,14 @@ namespace EZPZ.UI
                 button.WithName(ButtonName(tab.Key));
                 TextContainer.Create(button, Anchor.FullStretch, Offset.zero).WithText(tab.Label).WithStyle(ButtonText);
             }
-            if (player != null) Open[player.userID + "/" + _id] = openKey;
+            if (player != null) Open[player.EzId() + "/" + _id] = openKey;
         }
 
         // Switches the player to a tab with one in-place update.
         public bool Switch(BasePlayer player, string key)
         {
             if (player == null || string.IsNullOrEmpty(key)) return false;
-            string slot = player.userID + "/" + _id;
+            string slot = player.EzId() + "/" + _id;
             Open.TryGetValue(slot, out string current);
             if (current == key) return true;
             List<EzPatch> patches = new List<EzPatch>(_tabs.Count * 2);
@@ -122,7 +122,7 @@ namespace EZPZ.UI
             return sent;
         }
 
-        public static string OpenTab(BasePlayer player, string id) => player != null && Open.TryGetValue(player.userID + "/" + id, out string key) ? key : null;
+        public static string OpenTab(BasePlayer player, string id) => player != null && Open.TryGetValue(player.EzId() + "/" + id, out string key) ? key : null;
 
         private Offset Place(bool open) => open ? _contentOffset : _contentOffset + new Offset(Parked, 0f, Parked, 0f);
     }

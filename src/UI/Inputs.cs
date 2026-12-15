@@ -29,11 +29,11 @@ namespace EZPZ.UI
         {
             if (player == null) return;
             scale = (float)Math.Round(Math.Max(Min, Math.Min(Max, scale)) * 20f) / 20f;
-            if (scale == 1f) Sizes.Remove(player.userID);
-            else Sizes[player.userID] = scale;
+            if (scale == 1f) Sizes.Remove(player.EzId());
+            else Sizes[player.EzId()] = scale;
         }
 
-        public static float Of(BasePlayer player) => player != null && Sizes.TryGetValue(player.userID, out float s) ? s : 1f;
+        public static float Of(BasePlayer player) => player != null && Sizes.TryGetValue(player.EzId(), out float s) ? s : 1f;
 
         public static float Of(ulong playerId) => Sizes.TryGetValue(playerId, out float s) ? s : 1f;
     }
@@ -68,12 +68,12 @@ namespace EZPZ.UI
         public static bool Choose(BasePlayer player, string name)
         {
             if (player == null || name == null || !Themes.ContainsKey(name)) return false;
-            if (string.Equals(name, Default, StringComparison.OrdinalIgnoreCase)) Chosen.Remove(player.userID);
-            else Chosen[player.userID] = name;
+            if (string.Equals(name, Default, StringComparison.OrdinalIgnoreCase)) Chosen.Remove(player.EzId());
+            else Chosen[player.EzId()] = name;
             return true;
         }
 
-        public static string NameFor(BasePlayer player) => player != null && Chosen.TryGetValue(player.userID, out string name) ? name : Default;
+        public static string NameFor(BasePlayer player) => player != null && Chosen.TryGetValue(player.EzId(), out string name) ? name : Default;
 
         public static StylePreset For(BasePlayer player)
             => Themes.TryGetValue(NameFor(player), out StylePreset preset) ? preset : Themes[Default];
@@ -149,7 +149,7 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => Start(player, name, seconds, onDone));
                 return;
             }
-            string key = player.userID + "/" + name;
+            string key = player.EzId() + "/" + name;
             Running run = new Running { Id = ++_ids };
             Active[key] = run;
             float step = Math.Max(0.5f, seconds / 200f);
@@ -173,7 +173,7 @@ namespace EZPZ.UI
 
         public static void Stop(BasePlayer player, string name)
         {
-            if (player != null && Active.Count > 0 && name != null) Active.Remove(player.userID + "/" + name);
+            if (player != null && Active.Count > 0 && name != null) Active.Remove(player.EzId() + "/" + name);
         }
     }
 
@@ -183,7 +183,7 @@ namespace EZPZ.UI
         private static readonly Dictionary<string, float> Values = new Dictionary<string, float>(StringComparer.Ordinal);
         private static readonly HashSet<string> Open = new HashSet<string>(StringComparer.Ordinal);
 
-        private static string Key(BasePlayer player, string name) => player.userID + "/" + name;
+        private static string Key(BasePlayer player, string name) => player.EzId() + "/" + name;
 
         private static void Remember(BasePlayer player, string name, float value)
         {
