@@ -18,7 +18,7 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.5")]
+    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.6")]
     [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases ahead of time and checks them, so the next restart loads them.")]
     public class EZPZExtensionUpdater : CovalencePlugin
     {
@@ -41,6 +41,7 @@ namespace Oxide.Plugins
 
         private bool _busy;
         private string _staged;
+        private bool _reported;
 
         // How often to look for a new release while the server runs, in seconds.
         private const float CheckInterval = 1800f;
@@ -159,9 +160,13 @@ namespace Oxide.Plugins
             if (installed != null && installed >= latest)
             {
                 // The file on disk may be a staged update the server hasn't loaded yet.
-                if (caller != null) caller.Reply(_staged != null
+                string status = _staged != null
                     ? $"EZPZExtension {_staged} is ready. Restart the server to use it."
-                    : $"EZPZExtension {installed} is up to date.");
+                    : $"EZPZExtension {installed.ToString(installed.Revision > 0 ? 4 : 3)} is up to date.";
+                // Said once at boot and whenever someone asks; the half-hourly checks stay quiet.
+                if (caller != null) caller.Reply(status);
+                else if (!_reported) Puts(status);
+                _reported = true;
                 _busy = false;
                 return;
             }
@@ -239,7 +244,7 @@ namespace Oxide.Plugins
 
                 PrintWarning(installed == null
                     ? $"EZPZExtension {version} is installed. Restart the server to load it."
-                    : $"EZPZExtension {version} is ready (running {installed}). Restart the server to use it.");
+                    : $"EZPZExtension {version} is ready (running {installed.ToString(installed.Revision > 0 ? 4 : 3)}). Restart the server to use it.");
             }
         }
 
@@ -262,7 +267,9 @@ namespace Oxide.Plugins
             if (!File.Exists(path)) return null;
             try
             {
-                return System.Reflection.AssemblyName.GetAssemblyName(path).Version;
+                // The file's version stamp, read without opening it as an assembly (that prints a loader line on some hosts).
+                string stamp = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileVersion;
+                return TryParse(stamp, out System.Version version) ? version : null;
             }
             catch
             {
