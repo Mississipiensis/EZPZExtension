@@ -18,7 +18,7 @@ using UnityEngine.Networking;
 
 namespace Oxide.Plugins
 {
-    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.9")]
+    [Info("EZPZExtensionUpdater", "Mississipiensis", "1.0.10")]
     [Description("Keeps Oxide.Ext.EZPZ.dll up to date. Downloads new releases ahead of time and checks them, so the next restart loads them.")]
     public class EZPZExtensionUpdater : CovalencePlugin
     {
@@ -42,6 +42,9 @@ namespace Oxide.Plugins
         private bool _busy;
         private string _staged;
         private bool _reported;
+        private bool _unloaded;
+
+        private void Unload() => _unloaded = true;
 
         // How often to look for a new release while the server runs, in seconds.
         private const float CheckInterval = 1800f;
@@ -147,6 +150,13 @@ namespace Oxide.Plugins
             string target = Path.Combine(ExtensionFolder, FileName);
             string staged = target + ".new";
             if (!File.Exists(staged)) return;
+            // A staged copy no newer than the installed one (a first install went in after it) never replaces it.
+            System.Version installed = InstalledVersion(target), waiting = InstalledVersion(staged);
+            if (installed != null && (waiting == null || waiting <= installed))
+            {
+                try { File.Delete(staged); } catch { }
+                return;
+            }
             string old = target + ".old";
             try
             {
@@ -284,6 +294,9 @@ namespace Oxide.Plugins
                 request.timeout = 300;
                 yield return request.SendWebRequest();
                 _busy = false;
+                // The download runs on the server, not on this plugin, so it outlives an unload or reload. A download
+                // that finishes after that is dropped: nothing is written or logged by a plugin that is gone.
+                if (_unloaded) yield break;
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     PrintWarning($"Downloading EZPZExtension {version} failed: {request.error}");
@@ -310,6 +323,8 @@ namespace Oxide.Plugins
                     File.WriteAllBytes(part, data);
                     if (File.Exists(destination)) File.Delete(destination);
                     File.Move(part, destination);
+                    // An older copy left waiting from before would otherwise go in over this one at shutdown.
+                    if (firstInstall) try { File.Delete(target + ".new"); } catch { }
                 }
                 catch (Exception ex)
                 {
