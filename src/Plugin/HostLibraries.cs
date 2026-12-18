@@ -17,7 +17,22 @@ namespace EZPZ
     internal static class HostLibraries
     {
         private static bool _byName;
-        private static readonly Dictionary<string, MethodInfo> Methods = new Dictionary<string, MethodInfo>();
+        private static readonly Dictionary<string, Entry> Methods = new Dictionary<string, Entry>();
+
+        // Fixed cache keys, so a call by name builds no strings. The four names are unique across both libraries.
+        private const string RegisterMessagesKey = "Lang.RegisterMessages/2";
+        private const string GetMessageKey = "Lang.GetMessage/3";
+        private const string PermissionExistsKey = "Permission.PermissionExists/2";
+        private const string RegisterPermissionKey = "Permission.RegisterPermission/2";
+
+        // A method found by name, the default values of its optional parameters, and whether the
+        // "no method fits" error was already logged.
+        private sealed class Entry
+        {
+            public MethodInfo Method;
+            public object[] Defaults;
+            public bool Logged;
+        }
 
         private static Lang LangLibrary => Interface.Oxide.GetLibrary<Lang>();
 
@@ -30,7 +45,7 @@ namespace EZPZ
                 try { RegisterMessagesDirect(messages, plugin); return; }
                 catch (MissingMethodException) { _byName = true; }
             }
-            ByName(LangLibrary, "RegisterMessages", messages, plugin);
+            ByName(LangLibrary, "RegisterMessages", RegisterMessagesKey, messages, plugin);
         }
 
         internal static string GetMessage(string key, Plugin plugin, string userId)
@@ -40,7 +55,7 @@ namespace EZPZ
                 try { return GetMessageDirect(key, plugin, userId); }
                 catch (MissingMethodException) { _byName = true; }
             }
-            return ByName(LangLibrary, "GetMessage", key, plugin, userId) as string ?? key;
+            return ByName(LangLibrary, "GetMessage", GetMessageKey, key, plugin, userId) as string ?? key;
         }
 
         internal static bool PermissionExists(string name, Plugin plugin)
@@ -50,7 +65,7 @@ namespace EZPZ
                 try { return PermissionExistsDirect(name, plugin); }
                 catch (MissingMethodException) { _byName = true; }
             }
-            return ByName(PermissionLibrary, "PermissionExists", name, plugin) is bool exists && exists;
+            return ByName(PermissionLibrary, "PermissionExists", PermissionExistsKey, name, plugin) is bool exists && exists;
         }
 
         internal static void RegisterPermission(string name, Plugin plugin)
@@ -60,7 +75,7 @@ namespace EZPZ
                 try { RegisterPermissionDirect(name, plugin); return; }
                 catch (MissingMethodException) { _byName = true; }
             }
-            ByName(PermissionLibrary, "RegisterPermission", name, plugin);
+            ByName(PermissionLibrary, "RegisterPermission", RegisterPermissionKey, name, plugin);
         }
 
         // Each direct call sits in its own method, so a missing method fails the call to it, where it is caught.
@@ -77,27 +92,41 @@ namespace EZPZ
         private static void RegisterPermissionDirect(string name, Plugin plugin) => PermissionLibrary.RegisterPermission(name, plugin);
 
         // Calls the library's public instance method with this name whose leading parameters take the
-        // arguments given and whose remaining parameters are optional.
-        private static object ByName(object library, string name, params object[] args)
+        // arguments given and whose remaining parameters are optional. The lookup runs once per key; later
+        // calls reuse the method and its default values.
+        private static object ByName(object library, string name, string cacheKey, params object[] args)
         {
             if (library == null) return null;
-            Type type = library.GetType();
-            string cacheKey = type.FullName + "." + name + "/" + args.Length;
-            if (!Methods.TryGetValue(cacheKey, out MethodInfo method))
+            Entry entry;
+            bool logError = false;
+            lock (Methods)
             {
-                foreach (MethodInfo candidate in type.GetMethods(BindingFlags.Instance | BindingFlags.Public))
-                    if (candidate.Name == name && Fits(candidate.GetParameters(), args)) { method = candidate; break; }
-                Methods[cacheKey] = method;
+                if (!Methods.TryGetValue(cacheKey, out entry))
+                {
+                    entry = new Entry();
+                    foreach (MethodInfo candidate in library.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public))
+                    {
+                        if (candidate.Name != name) continue;
+                        ParameterInfo[] parameters = candidate.GetParameters();
+                        if (!Fits(parameters, args)) continue;
+                        entry.Method = candidate;
+                        entry.Defaults = new object[parameters.Length];
+                        for (int i = 0; i < parameters.Length; i++) entry.Defaults[i] = parameters[i].DefaultValue;
+                        break;
+                    }
+                    Methods[cacheKey] = entry;
+                }
+                if (entry.Method == null && !entry.Logged) { entry.Logged = true; logError = true; }
             }
-            if (method == null)
+            if (entry.Method == null)
             {
-                Interface.Oxide.LogError($"[EZPZExtension] This host's {type.Name} library has no {name} that fits, so the call was skipped.");
+                if (logError) Interface.Oxide.LogError($"[EZPZExtension] This host's {library.GetType().Name} library has no {name} that fits, so the call was skipped.");
                 return null;
             }
-            ParameterInfo[] parameters = method.GetParameters();
-            object[] values = new object[parameters.Length];
-            for (int i = 0; i < values.Length; i++) values[i] = i < args.Length ? args[i] : parameters[i].DefaultValue;
-            return method.Invoke(library, values);
+            // A fresh array each call, since the call can re-enter.
+            object[] values = new object[entry.Defaults.Length];
+            for (int i = 0; i < values.Length; i++) values[i] = i < args.Length ? args[i] : entry.Defaults[i];
+            return entry.Method.Invoke(library, values);
         }
 
         private static bool Fits(ParameterInfo[] parameters, object[] args)

@@ -121,20 +121,21 @@ namespace EZPZ.UI
                 .WithText(message ?? string.Empty).WithSize(14).WithAlignment(TextAnchor.UpperLeft).WithColor(new Color(1f, 1f, 1f, 0.8f)).SplitLines();
             string id = player.UserIDString + ".dialog";
             ButtonContainer.Create(box, Anchor.BottomRight, new Offset(-176f, 12f, -96f, 42f)).WithStyle(EzStyle.Button)
-                .WithCallback(callbacks, arg => Answer(arg, onNo), id + ".no", 0.5f, EzSound.Click)
+                .WithCallback(callbacks, arg => Answer(arg, onNo, dim), id + ".no", 0.5f, EzSound.Click)
                 .WithChildren(b => TextContainer.Create(b, Anchor.FullStretch, Offset.zero).WithText(no).WithAlignment(TextAnchor.MiddleCenter));
             ButtonContainer yesButton = ButtonContainer.Create(box, Anchor.BottomRight, new Offset(-88f, 12f, -12f, 42f)).WithStyle(EzStyle.Button)
-                .WithCallback(callbacks, arg => Answer(arg, onYes), id + ".yes", 0.5f, EzSound.Confirm);
+                .WithCallback(callbacks, arg => Answer(arg, onYes, dim), id + ".yes", 0.5f, EzSound.Confirm);
             if (yesColor.HasValue) yesButton.WithColor(yesColor.Value);
             TextContainer.Create(yesButton, Anchor.FullStretch, Offset.zero).WithText(yes).WithAlignment(TextAnchor.MiddleCenter);
             return EzUI.Show(player, dim);
         }
 
-        private static void Answer(ConsoleSystem.Arg arg, Action<BasePlayer> answer)
+        // Closes every part by name, so each one plays its own fade out.
+        private static void Answer(ConsoleSystem.Arg arg, Action<BasePlayer> answer, BaseContainer window)
         {
             BasePlayer player = arg?.Connection?.player as BasePlayer;
             if (player == null) return;
-            EzUI.DestroyAll(player, Name);
+            EzUI.DestroyAll(player, window);
             answer?.Invoke(player);
         }
     }

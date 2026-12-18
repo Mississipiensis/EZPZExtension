@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using Oxide.Core;
+using Oxide.Core.Plugins;
 
 namespace EZPZ.UI
 {
@@ -30,13 +31,16 @@ namespace EZPZ.UI
             public BasePlayer Player;
             public string Id;
             public Func<float, EzPatch[]> Frame;
-            public float Seconds, Interval, Started, LastSent = -1f;
+            public Plugin Owner;
+            public float Seconds, Interval;
+            public double Started, LastSent = -1;
             public bool Loop;
         }
 
         private static readonly Dictionary<ulong, List<Running>> Active = new Dictionary<ulong, List<Running>>();
         private static object _ticker;
-        private static float _now;
+        // Seconds since the ticker started, kept as a double so it stays exact over weeks of uptime.
+        private static double _now;
 
         // True while Tick walks the list: a frame that starts or stops animations has it done next frame.
         private static bool _ticking;
@@ -44,11 +48,15 @@ namespace EZPZ.UI
         // Runs any animation: frame(t) returns the patches for t, from 0 to 1 (looping animations start
         // over at 1). id names it, so running another with the same id replaces it and Stop ends it.
         public static void Run(BasePlayer player, string id, float seconds, Func<float, EzPatch[]> frame, int fps = 15, bool loop = false)
+            => Run(null, player, id, seconds, frame, fps, loop);
+
+        // The same, tied to a plugin: the animation stops when that plugin unloads, even if its UI stays.
+        public static void Run(Plugin owner, BasePlayer player, string id, float seconds, Func<float, EzPatch[]> frame, int fps = 15, bool loop = false)
         {
-            if (player == null || frame == null || string.IsNullOrEmpty(id) || seconds <= 0f) return;
+            if (player == null || frame == null || string.IsNullOrEmpty(id) || !(seconds > 0f) || float.IsInfinity(seconds)) return;
             if (!MainThread.IsCurrent || _ticking)
             {
-                Interface.Oxide.NextTick(() => Run(player, id, seconds, frame, fps, loop));
+                Interface.Oxide.NextTick(() => Run(owner, player, id, seconds, frame, fps, loop));
                 return;
             }
             fps = Math.Max(1, Math.Min(MaxFps, fps));
@@ -56,7 +64,7 @@ namespace EZPZ.UI
             if (!Active.TryGetValue(player.EzId(), out List<Running> list)) Active[player.EzId()] = list = new List<Running>();
             list.RemoveAll(r => r.Id == id);
             if (list.Count >= MaxPerPlayer) list.RemoveAt(0);
-            list.Add(new Running { Player = player, Id = id, Frame = frame, Seconds = seconds, Interval = 1f / fps, Started = _now, Loop = loop });
+            list.Add(new Running { Player = player, Id = id, Frame = frame, Owner = owner, Seconds = seconds, Interval = 1f / fps, Started = _now, Loop = loop });
             _ticker ??= Timers.Repeat(1f / MaxFps, Tick);
         }
 
@@ -106,18 +114,24 @@ namespace EZPZ.UI
 
         // Swings an image's color between two colors, once every period, until stopped (or for loops periods).
         public static void Pulse(BasePlayer player, string name, Color a, Color b, float period, int loops = 0, int fps = 12)
+            => Pulse(null, player, name, a, b, period, loops, fps);
+
+        public static void Pulse(Plugin owner, BasePlayer player, string name, Color a, Color b, float period, int loops = 0, int fps = 12)
         {
-            if (loops > 0) Run(player, name, period * loops, t => new[] { EzPatch.ImageColor(name, Lerp(a, b, Wave(t * loops))) }, fps);
-            else Run(player, name, period, t => new[] { EzPatch.ImageColor(name, Lerp(a, b, Wave(t))) }, fps, true);
+            if (loops > 0) Run(owner, player, name, period * loops, t => new[] { EzPatch.ImageColor(name, Lerp(a, b, Wave(t * loops))) }, fps);
+            else Run(owner, player, name, period, t => new[] { EzPatch.ImageColor(name, Lerp(a, b, Wave(t))) }, fps, true);
         }
 
         // Turns an element round once every period until stopped, such as a loading icon.
         public static void Spin(BasePlayer player, string name, Anchor anchor, Offset box, float period, bool clockwise = true, int fps = 15)
-            => Run(player, name, period, t => new[] { EzPatch.Rect(name, anchor, box, (clockwise ? -360f : 360f) * t) }, fps, true);
+            => Spin(null, player, name, anchor, box, period, clockwise, fps);
+
+        public static void Spin(Plugin owner, BasePlayer player, string name, Anchor anchor, Offset box, float period, bool clockwise = true, int fps = 15)
+            => Run(owner, player, name, period, t => new[] { EzPatch.Rect(name, anchor, box, (clockwise ? -360f : 360f) * t) }, fps, true);
 
         private static void Tick()
         {
-            _now += 1f / MaxFps;
+            _now += 1.0 / MaxFps;
             _ticking = true;
             try { TickAll(); }
             finally { _ticking = false; }
@@ -132,11 +146,12 @@ namespace EZPZ.UI
                 for (int i = list.Count - 1; i >= 0; i--)
                 {
                     Running r = list[i];
-                    if (r.Player == null || !r.Player.IsConnected) { list.RemoveAt(i); continue; }
-                    float elapsed = _now - r.Started;
+                    // A tied animation whose plugin unloaded goes, so it doesn't keep its old code running.
+                    if (r.Player == null || !r.Player.IsConnected || (r.Owner != null && !r.Owner.IsLoaded)) { list.RemoveAt(i); continue; }
+                    double elapsed = _now - r.Started;
                     bool finished = !r.Loop && elapsed >= r.Seconds;
-                    if (!finished && r.LastSent >= 0f && _now - r.LastSent < r.Interval - 0.001f) continue;
-                    float t = r.Loop ? elapsed / r.Seconds % 1f : Math.Min(1f, elapsed / r.Seconds);
+                    if (!finished && r.LastSent >= 0 && _now - r.LastSent < r.Interval - 0.001) continue;
+                    float t = (float)(r.Loop ? elapsed / r.Seconds % 1.0 : Math.Min(1.0, elapsed / r.Seconds));
                     r.LastSent = _now;
                     try
                     {
@@ -153,6 +168,8 @@ namespace EZPZ.UI
                 if (list.Count == 0) (empty ??= new List<ulong>()).Add(pair.Key);
             }
             if (empty != null) foreach (ulong id in empty) Active.Remove(id);
+            // Nothing running holds an old start time, so the clock can start over.
+            if (Active.Count == 0) _now = 0;
         }
 
         public static float Eased(float t, Ease ease)

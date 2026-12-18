@@ -171,10 +171,14 @@ namespace EZPZ.UI
             float height = Offset.Height, needed = FontSize * 1.15f;
             if (height <= 0f || height >= needed) return;
             string text = Text ?? string.Empty;
-            string key = Name + "|" + FontSize + "|" + height;
+            // Unnamed elements get a new random name on every build, so key on something that stays the same.
+            string key = (Root != null && !Root.UnnamedRoot
+                ? Root.Name + "#" + (Root.Elements?.IndexOf(this) ?? -1)
+                : (text.Length > 40 ? text.Substring(0, 40) : text)) + "|" + FontSize + "|" + height;
             lock (Warned)
             {
-                if (Warned.Count > 500 || !Warned.Add(key)) return;
+                if (Warned.Contains(key) || Warned.Count >= 2000) return;
+                Warned.Add(key);
             }
             Oxide.Core.Interface.Oxide?.LogWarning("[EZPZ] Text \"{0}\" in {1} is {2} tall at font size {3}; the client hides text in a box shorter than about {4}, so make it at least {5} tall.",
                 text.Length > 40 ? text.Substring(0, 40) + "..." : text, Name, height, FontSize, needed.ToString("0.#"), Math.Ceiling(needed));

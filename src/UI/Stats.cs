@@ -17,13 +17,14 @@ namespace EZPZ.UI
 
         private static readonly Dictionary<string, Count> ByName = new Dictionary<string, Count>(StringComparer.Ordinal);
         private static DateTime _since = DateTime.UtcNow;
+        private static bool _full; // the 2000 name cap was hit, so later windows are not counted
 
         private static Count Of(string name)
         {
             name = Key(name);
             if (!ByName.TryGetValue(name, out Count count))
             {
-                if (ByName.Count >= 2000) return new Count();
+                if (ByName.Count >= 2000) { _full = true; return new Count(); }
                 ByName[name] = count = new Count();
             }
             return count;
@@ -61,6 +62,7 @@ namespace EZPZ.UI
         internal static void Reset()
         {
             ByName.Clear();
+            _full = false;
             _since = DateTime.UtcNow;
         }
 
@@ -89,6 +91,7 @@ namespace EZPZ.UI
                 sb.AppendLine(FormattableString.Invariant($"  {row.Key}  {c.Shows:N0}  {c.Updates:N0}  {c.Destroys:N0}  {(c.ShowBytes + c.UpdateBytes) / 1024.0:N1}"));
             }
             if (rows.Count == 0) sb.AppendLine("  nothing yet");
+            if (_full) sb.AppendLine("  (stopped counting new windows after 2000 names; \"ezpz.ui usage reset\" starts over)");
             sb.Append("\"ezpz.ui usage <part of a name>\" shows only matching windows; \"ezpz.ui usage reset\" starts the count again.");
             return sb.ToString();
         }
@@ -101,6 +104,7 @@ namespace EZPZ.UI
     {
         private static readonly Dictionary<string, string> Found = new Dictionary<string, string>(StringComparer.Ordinal);
         private static readonly HashSet<string> Checked = new HashSet<string>(StringComparer.Ordinal);
+        private static bool _full; // the 2000 name cap was hit, so later windows are not checked
         private static readonly HashSet<string> Layers = new HashSet<string>(StringComparer.Ordinal) { "Overall", "Overlay", "Hud", "Hud.Menu", "Under" };
 
         // The game scales UI to a height of 720, so the width depends on the screen's shape.
@@ -111,7 +115,8 @@ namespace EZPZ.UI
             if (root?.Name == null || root.UnnamedRoot || root.ParentName == null || !Layers.Contains(root.ParentName)) return;
             lock (Checked)
             {
-                if (Checked.Count > 2000 || !Checked.Add(root.Name)) return;
+                if (Checked.Count >= 2000) { _full = true; return; }
+                if (!Checked.Add(root.Name)) return;
             }
             Anchor a = root.Anchor;
             Offset o = root.Offset;
@@ -143,6 +148,7 @@ namespace EZPZ.UI
                 if (Found.Count == 0) sb.Append("\n  none found so far");
                 foreach (KeyValuePair<string, string> pair in Found) sb.Append("\n  ").Append(pair.Key).Append(": ").Append(pair.Value);
             }
+            if (_full) sb.Append("\n  (stopped checking new windows after 2000 names; later windows were not checked)");
             return sb.ToString();
         }
     }

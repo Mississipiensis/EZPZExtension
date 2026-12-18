@@ -75,6 +75,9 @@ namespace EZPZ.UI
         public static bool Show(BasePlayer player, string text, Color background, Color textColor, float seconds = 3f, string icon = null, float fadeOut = 1f)
         {
             if (player == null || string.IsNullOrEmpty(text)) return false;
+            // A bad time from a config falls back to the defaults, so the toast still goes away.
+            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds <= 0f) seconds = 3f;
+            if (float.IsNaN(fadeOut) || float.IsInfinity(fadeOut) || fadeOut < 0f) fadeOut = 1f;
             if (!MainThread.IsCurrent)
             {
                 Interface.Oxide.NextTick(() => Show(player, text, background, textColor, seconds, icon, fadeOut));
@@ -151,6 +154,8 @@ namespace EZPZ.UI
         public static void Queue(BasePlayer player, string text, Color background, Color textColor, float seconds = 3f, string icon = null, float fadeOut = 1f)
         {
             if (player == null || string.IsNullOrEmpty(text)) return;
+            if (float.IsNaN(seconds) || float.IsInfinity(seconds) || seconds <= 0f) seconds = 3f;
+            if (float.IsNaN(fadeOut) || float.IsInfinity(fadeOut) || fadeOut < 0f) fadeOut = 1f;
             if (!MainThread.IsCurrent)
             {
                 Interface.Oxide.NextTick(() => Queue(player, text, background, textColor, seconds, icon, fadeOut));

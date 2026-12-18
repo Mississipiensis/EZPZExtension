@@ -44,11 +44,8 @@ namespace EZPZ.Integrations
         public KitsHelper() : base("Kits") { }
 
         public bool IsKit(string name) => Call<bool>("isKit", name);
-        public bool GiveKit(BasePlayer player, string name)
-        {
-            object result = Call("GiveKit", player, name);
-            return result is bool b ? b : result == null && IsLoaded;
-        }
+        // True only when Kits says so; a missing hook, an error or a refusal message all give false.
+        public bool GiveKit(BasePlayer player, string name) => Call("GiveKit", player, name) is bool b && b;
         public string[] GetAllKits() => Call<string[]>("GetAllKits") ?? Array.Empty<string>();
         public double GetKitCooldown(ulong playerId, string name) => Call("GetPlayerKitCooldown", playerId, name) is double d ? d : 0d;
         public int GetKitUses(ulong playerId, string name) => Call<int>("GetPlayerKitUses", playerId, name);

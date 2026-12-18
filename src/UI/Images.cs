@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Oxide.Core;
+using Oxide.Core.Plugins;
 
 namespace EZPZ.UI
 {
@@ -62,6 +63,7 @@ namespace EZPZ.UI
         // Downloads an image once and calls back on the main thread with its id, or null.
         public static void Load(string url, Action<string> done)
         {
+            if (!MainThread.IsCurrent) { Interface.Oxide.NextTick(() => Load(url, done)); return; }
             if (string.IsNullOrEmpty(url)) { done?.Invoke(null); return; }
             if (Loaded.TryGetValue(url, out string known)) { done?.Invoke(known); return; }
             if (RecentlyFailed(url)) { done?.Invoke(null); return; }
@@ -82,6 +84,7 @@ namespace EZPZ.UI
         // thread with a flipbook, or null.
         public static void LoadGif(string url, Action<EzFlipbook> done)
         {
+            if (!MainThread.IsCurrent) { Interface.Oxide.NextTick(() => LoadGif(url, done)); return; }
             if (string.IsNullOrEmpty(url)) { done?.Invoke(null); return; }
             if (LoadedGifs.TryGetValue(url, out EzFlipbook known)) { done?.Invoke(known); return; }
             if (RecentlyFailed(url)) { done?.Invoke(null); return; }
@@ -121,7 +124,12 @@ namespace EZPZ.UI
         // Splits GIF bytes into a flipbook. Decoding runs in the background; the callback is on the main thread.
         public static void FromGif(byte[] gif, Action<EzFlipbook> done)
         {
-            if (!ImageCodec.IsGif(gif) || gif.Length > MaxBytes) { done?.Invoke(null); return; }
+            if (!ImageCodec.IsGif(gif) || gif.Length > MaxBytes)
+            {
+                if (MainThread.IsCurrent) done?.Invoke(null);
+                else Interface.Oxide.NextTick(() => done?.Invoke(null));
+                return;
+            }
             int maxSide = MaxGifSide, maxFrames = MaxGifFrames;
             Task.Run(() =>
             {
@@ -233,6 +241,10 @@ namespace EZPZ.UI
         // EzAnimate.Stop(player, name) or the element is destroyed; loops 0 plays forever. The frame timing
         // follows the GIF, at most 20 frames a second.
         public void Play(BasePlayer player, string name, int loops = 0, bool rawImage = true)
+            => Play(null, player, name, loops, rawImage);
+
+        // The same, tied to a plugin: playing stops when that plugin unloads, even if its UI stays.
+        public void Play(Plugin owner, BasePlayer player, string name, int loops = 0, bool rawImage = true)
         {
             if (player == null || Frames.Count == 0) return;
             int[] starts = new int[Frames.Count + 1];
@@ -250,10 +262,15 @@ namespace EZPZ.UI
                 last = index;
                 return new[] { rawImage ? EzPatch.RawImagePng(name, Frames[index]) : EzPatch.ImagePng(name, Frames[index]) };
             };
-            // Counted runs are cut to the longest an animation may last, in whole loops, so each loop keeps its speed.
+            // Counted runs are cut to whole loops within EzAnimate.MaxSeconds; a single loop longer than that
+            // plays at its own speed and stops at the cap.
             if (loops > 0) loops = Math.Max(1, Math.Min(loops, (int)(EzAnimate.MaxSeconds / Math.Max(0.05f, Seconds))));
-            if (loops > 0) EzAnimate.Run(player, name, Seconds * loops, t => frame(t >= 1f ? 1f : t * loops % 1f), EzAnimate.MaxFps);
-            else EzAnimate.Run(player, name, Seconds, frame, EzAnimate.MaxFps, true);
+            if (loops > 0)
+            {
+                float span = Seconds * loops, run = Math.Min(span, EzAnimate.MaxSeconds), scale = run / span;
+                EzAnimate.Run(owner, player, name, run, t => { float p = t * scale; return frame(p >= 1f ? 1f : p * loops % 1f); }, EzAnimate.MaxFps);
+            }
+            else EzAnimate.Run(owner, player, name, Seconds, frame, EzAnimate.MaxFps, true);
         }
     }
 }

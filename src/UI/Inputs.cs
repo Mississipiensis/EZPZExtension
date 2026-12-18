@@ -121,6 +121,7 @@ namespace EZPZ.UI
         private sealed class Running
         {
             public int Id;
+            public Oxide.Core.Plugins.Plugin Owner;
         }
 
         private static readonly Dictionary<string, Running> Active = new Dictionary<string, Running>(StringComparer.Ordinal);
@@ -141,22 +142,31 @@ namespace EZPZ.UI
 
         // Starts moving the bar of a countdown the player was shown. onDone runs when it reaches zero,
         // unless the countdown was closed with EzUI.Destroy first.
+        // The plugin is taken from onDone when it is a method or lambda of the plugin.
         public static void Start(BasePlayer player, string name, float seconds, Action<BasePlayer> onDone = null)
+            => Run(onDone?.Target as Oxide.Core.Plugins.Plugin, player, name, seconds, onDone);
+
+        // The same, stopping by itself (without running onDone) when owner unloads.
+        public static void Start(Oxide.Core.Plugins.Plugin owner, BasePlayer player, string name, float seconds, Action<BasePlayer> onDone = null)
+            => Run(owner, player, name, seconds, onDone);
+
+        private static void Run(Oxide.Core.Plugins.Plugin owner, BasePlayer player, string name, float seconds, Action<BasePlayer> onDone)
         {
             if (player == null || string.IsNullOrEmpty(name) || seconds <= 0f) return;
             if (!MainThread.IsCurrent)
             {
-                Interface.Oxide.NextTick(() => Start(player, name, seconds, onDone));
+                Interface.Oxide.NextTick(() => Run(owner, player, name, seconds, onDone));
                 return;
             }
             string key = player.EzId() + "/" + name;
-            Running run = new Running { Id = ++_ids };
+            Running run = new Running { Id = ++_ids, Owner = owner };
             Active[key] = run;
             float step = Math.Max(0.5f, seconds / 200f);
             int started = Environment.TickCount;
             void Tick()
             {
                 if (!Active.TryGetValue(key, out Running now) || now != run) return;
+                if (run.Owner != null && !run.Owner.IsLoaded) { Active.Remove(key); return; }
                 if (player == null || !player.IsConnected) { Active.Remove(key); return; }
                 float left = Math.Max(0f, seconds - unchecked(Environment.TickCount - started) / 1000f);
                 EzBar.Set(player, name, left / seconds);
@@ -185,6 +195,30 @@ namespace EZPZ.UI
             return false;
         }
 
+        // Stops the player's countdowns running on any part of a closed window but its root. Walks the
+        // few running countdowns rather than building a key for every part.
+        internal static void StopWithin(BasePlayer player, List<BaseContainer> elements)
+        {
+            if (player == null || elements == null || elements.Count < 2 || Active.Count == 0) return;
+            string prefix = player.EzId() + "/";
+            BaseContainer root = elements[0];
+            List<string> stop = null;
+            foreach (string key in Active.Keys)
+            {
+                if (!key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                foreach (BaseContainer element in elements)
+                {
+                    if (element == root || string.IsNullOrEmpty(element.Name)) continue;
+                    if (element.Name.Length == key.Length - prefix.Length && string.CompareOrdinal(key, prefix.Length, element.Name, 0, element.Name.Length) == 0)
+                    {
+                        (stop ??= new List<string>()).Add(key);
+                        break;
+                    }
+                }
+            }
+            if (stop != null) foreach (string key in stop) Active.Remove(key);
+        }
+
         internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(Active, connected);
     }
 
@@ -193,8 +227,31 @@ namespace EZPZ.UI
     {
         private static readonly Dictionary<string, float> Values = new Dictionary<string, float>(StringComparer.Ordinal);
         private static readonly HashSet<string> Open = new HashSet<string>(StringComparer.Ordinal);
+        // For each open dropdown list, the window its dropdown is in, so closing that window forgets the list.
+        private static readonly Dictionary<string, string> OpenRoot = new Dictionary<string, string>(StringComparer.Ordinal);
 
         private static string Key(BasePlayer player, string name) => player.EzId() + "/" + name;
+
+        // The client drops an open list with the window it hangs in; this forgets it here too, so the next
+        // click on the dropdown opens it again. Called by EzUI when a window is closed.
+        internal static void WindowClosed(BasePlayer player, string window)
+        {
+            if (player == null || window == null || OpenRoot.Count == 0) return;
+            string prefix = player.EzId() + "/";
+            List<string> closed = null;
+            foreach (KeyValuePair<string, string> pair in OpenRoot)
+                if (pair.Value == window && pair.Key.StartsWith(prefix, StringComparison.Ordinal)) (closed ??= new List<string>()).Add(pair.Key);
+            if (closed == null) return;
+            foreach (string key in closed)
+            {
+                OpenRoot.Remove(key);
+                Open.Remove(key);
+                string list = key.Substring(prefix.Length) + ".list";
+                CommandCallbackHandler.ForgetWindow(player.EzId(), list);
+                Lifecycle.Forget(player, list);
+                OpenWindows.Closed(player, list);
+            }
+        }
 
         private static void Remember(BasePlayer player, string name, float value)
         {
@@ -211,6 +268,7 @@ namespace EZPZ.UI
         {
             PlayerKeys.Prune(Values, connected);
             PlayerKeys.Prune(Open, connected);
+            PlayerKeys.Prune(OpenRoot, connected);
         }
 
         // A text box that runs onSearch with what the player typed when they press Enter or click away.
@@ -300,8 +358,10 @@ namespace EZPZ.UI
             selected = Math.Max(0, Math.Min(options.Count - 1, selected));
             Remember(player, name, selected);
             Open.Remove(Key(player, name));
+            OpenRoot.Remove(Key(player, name));
             StylePreset p = preset ?? parent.Root?.Preset ?? new StylePreset();
             string parentName = parent.Name;
+            BaseContainer root = parent.Root ?? parent;
             ImageContainer box = ImageContainer.Create(parent, anchor, offset).WithStyle(p.Dropdown);
             box.WithName(name);
             TextContainer label = TextContainer.Create(box, Anchor.FullStretch, new Offset(8f, 0f, -22f, 0f))
@@ -312,21 +372,23 @@ namespace EZPZ.UI
                 .WithCallback(callbacks, arg =>
                 {
                     BasePlayer pl = arg?.Connection?.player as BasePlayer;
-                    if (pl != null) Toggle(pl, callbacks, name, parentName, anchor, offset, options, onPick, p);
+                    if (pl != null) Toggle(pl, callbacks, name, parentName, anchor, offset, options, onPick, p, root);
                 }, $"{player.UserIDString}.{name}.open", 0.2f, EzSound.Click);
             return box;
         }
 
         private static void Toggle(BasePlayer player, CommandCallbackHandler callbacks, string name, string parentName, Anchor anchor, Offset offset,
-            IList<string> options, Action<BasePlayer, int> onPick, StylePreset p)
+            IList<string> options, Action<BasePlayer, int> onPick, StylePreset p, BaseContainer root)
         {
             string list = name + ".list";
             if (!Open.Add(Key(player, name)))
             {
                 Open.Remove(Key(player, name));
+                OpenRoot.Remove(Key(player, name));
                 EzUI.Destroy(player, list);
                 return;
             }
+            if (root != null) OpenRoot[Key(player, name)] = root.Name;
             // The list hangs under the button, in the same parent, at the button's width.
             float row = Math.Max(20f, offset.Height > 0f ? offset.Height : 24f);
             Anchor below = new Anchor(anchor.Min.x, anchor.Min.y, anchor.Max.x, anchor.Min.y);
@@ -347,6 +409,7 @@ namespace EZPZ.UI
                                 BasePlayer pl = arg?.Connection?.player as BasePlayer;
                                 if (pl == null) return;
                                 Open.Remove(Key(pl, name));
+                                OpenRoot.Remove(Key(pl, name));
                                 EzUI.Destroy(pl, list);
                                 Remember(pl, name, at);
                                 EzUI.Update(pl, EzPatch.Text(name + ".label", options[at]));
@@ -354,6 +417,8 @@ namespace EZPZ.UI
                             }, $"{player.UserIDString}.{name}.pick.{at}", 0.2f, EzSound.Click);
                     });
             }
+            // Read when clicked, since ScaleForPlayer is often called on the window after its parts are built.
+            if (root != null && root.Scalable) body.ScaleForPlayer();
             EzUI.Show(player, body);
         }
 

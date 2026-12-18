@@ -38,7 +38,9 @@ window.RedrawOnce();       // 0.3 s later
 window.RedrawOnce(0.5f);
 ```
 
-The redraw is skipped if the window was shown again or closed in the meantime.
+The redraw is skipped if the window was shown again with `EzUI.Show` or closed with `EzUI.Destroy` in the meantime. `EzUI.Send`, `EzUI.Update` and a `CloseOnPress` button don't cancel it.
+
+RedrawOnce also turns on DestroyExisting for the window, so the second send replaces the first instead of stacking a copy.
 
 ## Boxes That Are Too Short
 

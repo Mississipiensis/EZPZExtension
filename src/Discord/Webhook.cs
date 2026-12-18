@@ -151,7 +151,15 @@ namespace EZPZ.Discord
 
         public DiscordEmbed WithField(string name, string value, bool inline = false)
         {
-            (Fields ??= new List<EmbedField>()).Add(new EmbedField { Name = Limit(name, 256), Value = Limit(value, 1024), Inline = inline });
+            Fields ??= new List<EmbedField>();
+            // Discord allows up to 25 fields and refuses the whole message for an empty name or value.
+            if (Fields.Count >= 25) return this;
+            Fields.Add(new EmbedField
+            {
+                Name = string.IsNullOrEmpty(name) ? "​" : Limit(name, 256),
+                Value = string.IsNullOrEmpty(value) ? "​" : Limit(value, 1024),
+                Inline = inline
+            });
             return this;
         }
 

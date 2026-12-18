@@ -84,7 +84,7 @@ for (int i = 0; i < rows.Count; i++)
 
 - **Content:** children of a scroll container go into its content, which hangs from the top (or the left with `Horizontal(width)`).
 - **Scrolling:** players scroll with the mouse wheel or the scrollbar.
-- **Settings:** `WithMovement(Movement.Elastic)`, `WithInertia`, `WithSensitivity`, `StartAt(0)` to start at the bottom, and `WithScrollbar(new Scrollbar { ... })` or `WithScrollbar(null)` for none. The scrollbar's look, colors and size are fields on `Scrollbar`.
+- **Settings:** `WithMovement(Movement.Elastic)`, `WithInertia`, `WithSensitivity`, `StartAt(0)` to start at the bottom (or right end), and `WithScrollbar(new Scrollbar { ... })` or `WithScrollbar(null)` for none. The scrollbar's look, colors and size are fields on `Scrollbar`.
 
 ## Tooltips
 

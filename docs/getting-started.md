@@ -2,7 +2,7 @@
 
 ## Installing
 
-**Oxide, with the updater:** put `updater/EZPZExtensionUpdater.cs` in `oxide/plugins`. At server start, and every half hour while the server runs, it checks the latest release, downloads the build for your engine, checks its SHA-256 and puts it where your Oxide loads extensions. A new release is in place before your next restart, so one restart loads it. `ezpz.update` in the console checks again.
+**Oxide, with the updater:** put `updater/EZPZExtensionUpdater.cs` in `oxide/plugins`. At server start, and every half hour while the server runs, it checks the latest release, downloads the build for your engine and checks its SHA-256. The download waits beside the installed copy as `Oxide.Ext.EZPZ.dll.new` and goes in place when the server shuts down cleanly with the updater loaded, so the next start loads it (a first install goes in place at once). After a crash or a hard kill, shut down cleanly once, or rename the .new file to Oxide.Ext.EZPZ.dll while the server is stopped. `ezpz.update` in the console checks again.
 
 **Oxide, by hand:** download the build for your engine from Releases, stop the server, copy it to `oxide/extensions/Oxide.Ext.EZPZ.dll` and start it. Oxide builds from before December 2026 load it from `RustDedicated_Data/Managed` (Unity) or `oxide/.oxide` (Ferrite).
 

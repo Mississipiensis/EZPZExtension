@@ -31,7 +31,15 @@ namespace EZPZ.UI
                 return true;
             }
             BaseContainer root = container.Root ?? container;
+            ReplaceOnRedraw(root);
             return ShowOne(player, root, root.Scalable ? ToJson(root, EzScale.Of(player)) : ToJson(root), registerCallbacks);
+        }
+
+        // A RedrawOnce window carries destroyUi, so the second send replaces the first instead of
+        // leaving a copy on the client that EzUI.Destroy can't reach.
+        private static void ReplaceOnRedraw(BaseContainer root)
+        {
+            if (root.RedrawDelay > 0f) root.DestroyFirst = true;
         }
 
         private static bool ShowOne(BasePlayer player, BaseContainer root, string json, bool registerCallbacks)
@@ -42,6 +50,7 @@ namespace EZPZ.UI
                 if (player.net?.connection == null) return false;
                 Lifecycle.Keep(player, root, json);
                 Shown(player, root, registerCallbacks);
+                Lifecycle.Bump(player, root.Name);
                 return true;
             }
             CommandCallbackHandler.PruneIfDue();
@@ -52,6 +61,9 @@ namespace EZPZ.UI
             Shown(player, root, registerCallbacks);
             if (root.KeepOnDeath) Lifecycle.Keep(player, root, json);
             if (root.RedrawDelay > 0f) Lifecycle.Shown(player, root, json);
+            else Lifecycle.Bump(player, root.Name);
+            // The parent's pending redraw would replace it, and this window with it, so that redraw is skipped.
+            if (!string.IsNullOrEmpty(root.ParentName)) Lifecycle.Bump(player, root.ParentName);
             return true;
         }
 
@@ -68,6 +80,7 @@ namespace EZPZ.UI
             string json = null;
             int shown = 0;
             BaseContainer root = container.Root ?? container;
+            ReplaceOnRedraw(root);
             // A window shown at each player's own size is built once per size in use.
             Dictionary<float, string> bySize = root.Scalable ? new Dictionary<float, string>() : null;
             foreach (BasePlayer player in players)
@@ -187,6 +200,7 @@ namespace EZPZ.UI
             EzAnimate.Stop(player, name);
             EzCountdown.Stop(player, name);
             OpenWindows.Closed(player, name);
+            EzInputs.WindowClosed(player, name);
             UiStats.Destroyed(name);
             return UiPath.Destroy(player, name);
         }
@@ -228,6 +242,7 @@ namespace EZPZ.UI
                 EzAnimate.Stop(player, name);
                 EzCountdown.Stop(player, name);
                 OpenWindows.Closed(player, name);
+                EzInputs.WindowClosed(player, name);
                 any |= UiPath.Destroy(player, name);
             }
             return any;
@@ -265,7 +280,8 @@ namespace EZPZ.UI
 
         internal static bool Add(BasePlayer player, string json)
         {
-            if (player?.net == null) return false;
+            // A sleeper whose client has left still has net, but nothing to send to.
+            if (player?.net?.connection == null) return false;
             if (!_ownPath)
             {
                 try { return AddThroughHost(player, json); }
@@ -325,24 +341,51 @@ namespace EZPZ.UI
     // kept per player, so a player can only run callbacks from windows they were actually shown.
     //
     // Nothing is kept longer than it is useful: a window shown again with DestroyExisting replaces
-    // that window's old callbacks, destroying it with EzUI.Destroy forgets them, and players who
-    // have left are dropped every minute.
+    // that window's old callbacks, and EzUI.Destroy and DestroyAll forget the callbacks of the names
+    // they are given. A window closed any other way (a CloseOnPress or WithClose button, a plain
+    // CuiHelper.DestroyUi, destroying its parent) keeps its callbacks until the player leaves, except
+    // that callbacks with generated names only last two shows of their window. Players who have left
+    // are dropped every minute.
     public class CommandCallbackHandler
     {
         // The longest callback name a client may send. Longer ones can't have been registered.
         private const int MaxNameLength = 128;
         private const int PruneIntervalMs = 60000;
+        // Callbacks with generated names one player may hold per plugin before the oldest are dropped.
+        // Only reached by windows without a fixed name, which get a new name on every build.
+        private const int MaxGenerated = 4096;
 
         private sealed class Entry
         {
             public Action<ConsoleSystem.Arg> Action;
             public string Window;
+            public bool Generated;
         }
 
         private sealed class PlayerCallbacks
         {
             public readonly Dictionary<string, Entry> ByName = new Dictionary<string, Entry>(StringComparer.Ordinal);
             public readonly Dictionary<string, List<string>> ByWindow = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            // Generated names from the last two shows of each window. A button without a name gets a
+            // new one on every build, so a window shown again without DestroyExisting, or closed on the
+            // client, would otherwise leave the old ones behind until the player leaves.
+            public readonly Dictionary<string, HashSet<string>> LastGenerated = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            public readonly Dictionary<string, HashSet<string>> PrevGenerated = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            // Generated names in the order they were added, for the MaxGenerated cap.
+            public Queue<string> GeneratedOrder;
+        }
+
+        // The shape of BaseContainer.NewName: 16 lowercase hex digits. Fixed names a plugin gives, such
+        // as "{userid}.buy", don't look like this.
+        private static bool IsGenerated(string name)
+        {
+            if (name == null || name.Length != 16) return false;
+            for (int i = 0; i < 16; i++)
+            {
+                char c = name[i];
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+            }
+            return true;
         }
 
         // Everything one plugin holds. A plugin may create more than one handler; they all share it.
@@ -541,6 +584,51 @@ namespace EZPZ.UI
                 CommandCallbackHandler handler = callbacks[i].Handler;
                 if (handler != null) Set(handler._store, playerId, callbacks[i].Name, callbacks[i].Action, window);
             }
+            if (window == null) return;
+            // Each plugin's store moves on one show, even when the window has several of its buttons.
+            Store first = null;
+            List<Store> more = null;
+            for (int i = 0; i < callbacks.Count; i++)
+            {
+                Store store = callbacks[i].Handler?._store;
+                if (store == null || store == first || (more != null && more.Contains(store))) continue;
+                if (first == null) first = store;
+                else (more ??= new List<Store>()).Add(store);
+                Rotate(store, playerId, window, callbacks);
+            }
+        }
+
+        // Drops the generated callbacks from the show before the last one of this window, unless this
+        // show or the last one still has them. A window replaced with DestroyExisting was already
+        // forgotten, so nothing is dropped twice.
+        private static void Rotate(Store store, ulong playerId, string window, List<PendingCallback> callbacks)
+        {
+            if (!store.Players.TryGetValue(playerId, out PlayerCallbacks own)) return;
+            HashSet<string> now = null;
+            for (int i = 0; i < callbacks.Count; i++)
+                if (callbacks[i].Handler?._store == store && IsGenerated(callbacks[i].Name))
+                    (now ??= new HashSet<string>(StringComparer.Ordinal)).Add(callbacks[i].Name);
+            own.LastGenerated.TryGetValue(window, out HashSet<string> last);
+            if (own.PrevGenerated.TryGetValue(window, out HashSet<string> prev))
+            {
+                HashSet<string> dropped = null;
+                foreach (string name in prev)
+                {
+                    if ((now != null && now.Contains(name)) || (last != null && last.Contains(name))) continue;
+                    if (!own.ByName.TryGetValue(name, out Entry entry) || entry.Window != window || !entry.Generated) continue;
+                    own.ByName.Remove(name);
+                    (dropped ??= new HashSet<string>(StringComparer.Ordinal)).Add(name);
+                }
+                if (dropped != null && own.ByWindow.TryGetValue(window, out List<string> names))
+                {
+                    names.RemoveAll(dropped.Contains);
+                    if (names.Count == 0) own.ByWindow.Remove(window);
+                }
+            }
+            if (last != null) own.PrevGenerated[window] = last;
+            else own.PrevGenerated.Remove(window);
+            if (now != null) own.LastGenerated[window] = now;
+            else own.LastGenerated.Remove(window);
         }
 
         internal static void ForgetWindow(ulong playerId, string window)
@@ -552,7 +640,10 @@ namespace EZPZ.UI
 
         private static void Forget(PlayerCallbacks callbacks, string window)
         {
-            if (window == null || !callbacks.ByWindow.TryGetValue(window, out List<string> names)) return;
+            if (window == null) return;
+            if (callbacks.LastGenerated.Count > 0) callbacks.LastGenerated.Remove(window);
+            if (callbacks.PrevGenerated.Count > 0) callbacks.PrevGenerated.Remove(window);
+            if (!callbacks.ByWindow.TryGetValue(window, out List<string> names)) return;
             for (int i = 0; i < names.Count; i++)
                 if (callbacks.ByName.TryGetValue(names[i], out Entry entry) && entry.Window == window) callbacks.ByName.Remove(names[i]);
             callbacks.ByWindow.Remove(window);
@@ -565,18 +656,63 @@ namespace EZPZ.UI
             if (callbacks.ByName.TryGetValue(name, out Entry entry))
             {
                 entry.Action = action;
+                // Shown again, so it counts as new for the cap below.
+                if (entry.Generated) Track(callbacks, name);
                 // Already listed under this window, so the list doesn't grow on every refresh.
                 if (entry.Window == window) return;
+                // Moved to another window: off the old window's list, so moving back doesn't list it twice.
+                if (entry.Window != null) Unlist(callbacks, entry.Window, name);
                 entry.Window = window;
             }
             else
             {
-                callbacks.ByName[name] = new Entry { Action = action, Window = window };
+                bool generated = IsGenerated(name);
+                callbacks.ByName[name] = new Entry { Action = action, Window = window, Generated = generated };
+                if (generated) Track(callbacks, name);
             }
             if (window == null) return;
             if (!callbacks.ByWindow.TryGetValue(window, out List<string> names))
                 callbacks.ByWindow[window] = names = new List<string>();
             names.Add(name);
+        }
+
+        private static void Unlist(PlayerCallbacks callbacks, string window, string name)
+        {
+            if (!callbacks.ByWindow.TryGetValue(window, out List<string> names)) return;
+            names.Remove(name);
+            if (names.Count > 0) return;
+            callbacks.ByWindow.Remove(window);
+            callbacks.LastGenerated.Remove(window);
+            callbacks.PrevGenerated.Remove(window);
+        }
+
+        // Keeps generated callbacks under MaxGenerated per player. A window without a fixed name gets a
+        // new name on every build, so its old shows can't be told apart by window; the oldest go first.
+        // Fixed names are never dropped here.
+        private static void Track(PlayerCallbacks callbacks, string name)
+        {
+            Queue<string> order = callbacks.GeneratedOrder ??= new Queue<string>();
+            order.Enqueue(name);
+            if (order.Count <= MaxGenerated) return;
+            // Names already dropped some other way are still queued; leave those out first, keep each name
+            // at its latest show, then drop the least recently shown down to three quarters, so this runs
+            // once per thousand or so new names.
+            string[] queued = order.ToArray();
+            List<string> latest = new List<string>(queued.Length);
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = queued.Length - 1; i >= 0; i--)
+                if (callbacks.ByName.TryGetValue(queued[i], out Entry e) && e.Generated && seen.Add(queued[i])) latest.Add(queued[i]);
+            latest.Reverse();
+            Queue<string> live = new Queue<string>(latest);
+            int keep = MaxGenerated * 3 / 4;
+            while (live.Count > keep)
+            {
+                string oldest = live.Dequeue();
+                if (!callbacks.ByName.TryGetValue(oldest, out Entry entry)) continue;
+                callbacks.ByName.Remove(oldest);
+                if (entry.Window != null) Unlist(callbacks, entry.Window, oldest);
+            }
+            callbacks.GeneratedOrder = live;
         }
 
         // Drops the callbacks of players who are no longer connected, at most once a minute.

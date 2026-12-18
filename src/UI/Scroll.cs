@@ -66,7 +66,7 @@ namespace EZPZ.UI
         public ScrollContainer WithMovement(Movement movement, float elasticity = 0.1f) { MovementType = movement; Elasticity = elasticity; return this; }
         public ScrollContainer WithInertia(bool inertia, float deceleration = 0.135f) { Inertia = inertia; Deceleration = deceleration; return this; }
         public ScrollContainer WithSensitivity(float sensitivity) { Sensitivity = sensitivity; return this; }
-        // Where it starts: 1 is the top (or left), 0 the bottom (or right).
+        // Where it starts: 1 is the start (top, or left), 0 the end (bottom, or right).
         public ScrollContainer StartAt(float position) { StartPosition = position; return this; }
         // The scrollbar for the scrolling direction; null hides it.
         public ScrollContainer WithScrollbar(Scrollbar bar)
@@ -86,13 +86,13 @@ namespace EZPZ.UI
                 json.PropRaw("anchormin", "0 0");
                 json.PropRaw("anchormax", "0 1");
                 json.PropRaw("offsetmin", "0 0");
-                json.PropVector("offsetmax", ContentWidth, 0f);
+                json.PropVector("offsetmax", ContentWidth * json.Scale, 0f);
             }
             else
             {
                 json.PropRaw("anchormin", "0 1");
                 json.PropRaw("anchormax", "1 1");
-                json.PropVector("offsetmin", 0f, -ContentHeight);
+                json.PropVector("offsetmin", 0f, -ContentHeight * json.Scale);
                 json.PropRaw("offsetmax", "0 0");
             }
             json.EndObject();
@@ -104,7 +104,8 @@ namespace EZPZ.UI
             json.Prop("decelerationRate", Deceleration);
             json.Prop("scrollSensitivity", Sensitivity);
             if (ScrollsVertically) json.Prop("verticalNormalizedPosition", StartPosition);
-            else json.Prop("horizontalNormalizedPosition", StartPosition);
+            // Unity counts sideways from the left, so 1 (the start) is written as 0.
+            else json.Prop("horizontalNormalizedPosition", 1f - StartPosition);
             if (VerticalBar != null && ScrollsVertically) { json.Key("verticalScrollbar"); VerticalBar.Write(json); }
             if (HorizontalBar != null && ScrollsHorizontally) { json.Key("horizontalScrollbar"); HorizontalBar.Write(json); }
             json.EndObject();
@@ -131,7 +132,7 @@ namespace EZPZ.UI
             json.Prop("invert", Invert);
             json.Prop("autoHide", AutoHide);
             json.Prop("handleSprite", HandleSprite);
-            json.Prop("size", Size);
+            json.Prop("size", Size * json.Scale);
             json.PropColor("handleColor", HandleColor);
             json.PropColor("highlightColor", HighlightColor);
             json.PropColor("pressedColor", PressedColor);

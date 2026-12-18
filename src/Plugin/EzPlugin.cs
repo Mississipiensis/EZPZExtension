@@ -185,6 +185,8 @@ namespace EZPZ
 
         public string FormatString(string key, ulong playerId, params object[] args) => Format(GetString(key, playerId), args);
 
+        private readonly HashSet<string> _badPhraseWarned = new HashSet<string>();
+
         private string Format(string text, object[] args)
         {
             if (args == null || args.Length == 0) return text;
@@ -194,7 +196,10 @@ namespace EZPZ
             }
             catch (FormatException)
             {
-                Log(LogKind.Warning, $"The phrase \"{text}\" doesn't match its {args.Length} argument(s); check the placeholders in the lang file.");
+                // Warn once per phrase, not once per player per send.
+                bool first;
+                lock (_badPhraseWarned) first = _badPhraseWarned.Add(text ?? string.Empty);
+                if (first) Log(LogKind.Warning, $"The phrase \"{text}\" doesn't match its {args.Length} argument(s); check the placeholders in the lang file.");
                 return text;
             }
         }
@@ -261,7 +266,8 @@ namespace EZPZ
         // "1d 2h 3m 4s", leaving out leading zero parts.
         public static string FormatTime(double seconds)
         {
-            if (seconds < 0) seconds = 0;
+            if (double.IsNaN(seconds) || seconds < 0) seconds = 0;
+            else if (seconds > 9e11) seconds = 9e11; // TimeSpan.FromSeconds overflows near 9.22e11 (also covers +Infinity and double.MaxValue)
             TimeSpan t = TimeSpan.FromSeconds(seconds);
             if (t.Days > 0) return $"{t.Days}d {t.Hours}h {t.Minutes}m {t.Seconds}s";
             if (t.Hours > 0) return $"{t.Hours}h {t.Minutes}m {t.Seconds}s";

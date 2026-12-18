@@ -114,12 +114,12 @@ namespace EZPZ.UI
             if (key == null) return false;
             string slot = player.EzId() + "/" + _id;
             Open.TryGetValue(slot, out string current);
-            if (current == key) return true;
+            // Every tab is patched, since the window on screen may not match what was last recorded
+            // (a window shown again from a kept container, for one).
             List<EzPatch> patches = new List<EzPatch>(_tabs.Count * 2);
             foreach (TabInfo tab in _tabs)
             {
                 bool open = tab.Key == key;
-                if (!open && tab.Key != current && current != null) continue;
                 EzPatch place = EzPatch.Rect(HolderName(tab.Key), _contentAnchor, Place(open));
                 if ((_window.Root ?? _window).Scalable) place.ScaleForPlayer();
                 patches.Add(place);
@@ -127,7 +127,7 @@ namespace EZPZ.UI
             }
             Open[slot] = key;
             bool sent = EzUI.Update(player, patches.ToArray());
-            OnSwitch?.Invoke(player, key);
+            if (current != key) OnSwitch?.Invoke(player, key);
             return sent;
         }
 

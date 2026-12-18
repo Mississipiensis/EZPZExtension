@@ -26,7 +26,7 @@ EzCountdown.Start(player, "raid", 300, p => RaidOver(p));
 
 - **Time text:** the client counts it by itself, so it ticks smoothly at no cost to the server.
 - **The bar:** the server moves it in place, at most twice a second and no more than 200 times in all.
-- **When it ends:** `onDone` runs at zero, unless the bar was closed with `EzUI.Destroy` first.
+- **When it ends:** `onDone` runs at zero, unless the bar was closed with `EzUI.Destroy` first. It also stops when your plugin unloads; pass the plugin first, as in `EzCountdown.Start(this, player, "raid", 300)`, when `onDone` is not one of its own methods or lambdas.
 
 ## Toast Queue
 

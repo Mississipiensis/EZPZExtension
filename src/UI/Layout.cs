@@ -67,7 +67,7 @@ namespace EZPZ.UI
 
         public bool HasPreviousPage(int page) => page > 0;
 
-        public bool HasNextPage(int page, int count) => count > (page + 1) * PerPage;
+        public bool HasNextPage(int page, int count) => count > ((long)page + 1) * PerPage;
 
         public void RecalculateSize()
         {

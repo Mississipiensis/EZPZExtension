@@ -74,7 +74,7 @@ namespace EZPZ
         }
 
         // Records that the player is here now; call it when they connect and disconnect, so only real
-        // time away counts toward the purge.
+        // time away counts toward the purge. Players who are online right now are never purged.
         public void Touch(ulong playerId)
         {
             if (!_rows.TryGetValue(playerId, out Row row)) return;
@@ -82,14 +82,24 @@ namespace EZPZ
             _dirty = true;
         }
 
-        // Returns rows of players away longer than PurgeDays to the defaults. Save calls it.
+        // Returns rows of players away longer than PurgeDays to the defaults, skipping anyone online. Save calls it.
         public int Purge()
         {
             if (PurgeDays <= 0 || _rows.Count == 0) return 0;
             long cutoff = Now() - PurgeDays * 86400L;
             List<ulong> stale = null;
+            HashSet<ulong> online = null;
             foreach (KeyValuePair<ulong, Row> pair in _rows)
-                if (pair.Value.LastSeen < cutoff) (stale ??= new List<ulong>()).Add(pair.Key);
+            {
+                if (pair.Value.LastSeen >= cutoff) continue;
+                if (online == null)
+                {
+                    online = new HashSet<ulong>();
+                    foreach (BasePlayer p in BasePlayer.activePlayerList) if (p != null) online.Add(p.EzId());
+                }
+                if (online.Contains(pair.Key)) continue; // still connected; their disconnect Touch starts the away clock
+                (stale ??= new List<ulong>()).Add(pair.Key);
+            }
             if (stale == null) return 0;
             foreach (ulong id in stale) _rows.Remove(id);
             _dirty = true;

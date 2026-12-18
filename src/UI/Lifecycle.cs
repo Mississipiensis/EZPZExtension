@@ -47,11 +47,23 @@ namespace EZPZ.UI
         internal static void Forget(BasePlayer player, string name)
         {
             if (player == null) return;
-            // Also when the window isn't HideOnDeath: this cancels a pending RedrawOnce.
-            ShowCount.Remove(player.EzId() + "/" + name);
-            if (!Players.TryGetValue(player.EzId(), out PlayerWindows p)) return;
+            // Also when the window isn't HideOnDeath: this cancels a pending RedrawOnce. Counted on rather
+            // than removed, so a window shown again within the delay never matches the old redraw.
+            Bump(player, name);
+            if (Players.Count == 0) return;
+            ulong id = player.EzId();
+            if (!Players.TryGetValue(id, out PlayerWindows p)) return;
             p.Windows.Remove(name);
-            if (p.Windows.Count == 0) Players.Remove(player.EzId());
+            if (p.Windows.Count == 0) Players.Remove(id);
+        }
+
+        // The window was shown or sent again without a redraw of its own, so a pending redraw of the
+        // older copy is skipped. Costs nothing while no redraw is pending.
+        internal static void Bump(BasePlayer player, string name)
+        {
+            if (ShowCount.Count == 0 || player == null) return;
+            string key = player.EzId() + "/" + name;
+            if (ShowCount.TryGetValue(key, out int count)) ShowCount[key] = count + 1;
         }
 
         internal static void Prune(HashSet<ulong> connected)
@@ -89,42 +101,31 @@ namespace EZPZ.UI
         private static void Check()
         {
             _checking = true;
+            // Nothing may leave the timer callback: Oxide stops a repeating timer that throws, and
+            // HideOnDeath would then be off until the server restarts.
             try { CheckAll(); }
+            catch (Exception ex) { Interface.Oxide.LogException("[EZPZ] Checking HideOnDeath windows failed", ex); }
             finally { _checking = false; }
         }
+
+        // Reused each check. A restore callback or an OnDestroyUI hook may show or close windows,
+        // which changes Players while it is being walked, so the walk goes over this copy.
+        private static readonly List<KeyValuePair<ulong, PlayerWindows>> Snapshot = new List<KeyValuePair<ulong, PlayerWindows>>();
 
         private static void CheckAll()
         {
             Gone.Clear();
-            foreach (KeyValuePair<ulong, PlayerWindows> pair in Players)
+            Snapshot.Clear();
+            Snapshot.AddRange(Players);
+            try
             {
-                PlayerWindows p = pair.Value;
-                BasePlayer player = p.Player;
-                if (player == null || player.IsDestroyed || !player.IsConnected) { Gone.Add(pair.Key); continue; }
-                if (!p.Hidden && player.IsDead())
+                foreach (KeyValuePair<ulong, PlayerWindows> pair in Snapshot)
                 {
-                    p.Hidden = true;
-                    foreach (string name in p.Windows.Keys) UiPath.Destroy(player, name);
-                }
-                else if (p.Hidden && !player.IsDead() && !player.IsSleeping())
-                {
-                    p.Hidden = false;
-                    // Copied first: a restore callback may show or close windows.
-                    List<KeyValuePair<string, Kept>> windows = new List<KeyValuePair<string, Kept>>(p.Windows);
-                    foreach (KeyValuePair<string, Kept> window in windows)
-                    {
-                        if (window.Value.Restore != null)
-                        {
-                            try { window.Value.Restore(player); }
-                            catch (Exception ex) { Interface.Oxide.LogException($"[EZPZ] Restoring window {window.Key} after respawn failed", ex); }
-                        }
-                        else
-                        {
-                            UiPath.Add(player, window.Value.Json);
-                        }
-                    }
+                    try { CheckOne(pair.Key, pair.Value); }
+                    catch (Exception ex) { Interface.Oxide.LogException($"[EZPZ] Checking HideOnDeath windows for {pair.Key} failed", ex); }
                 }
             }
+            finally { Snapshot.Clear(); }
             foreach (ulong id in Gone)
             {
                 Players.Remove(id);
@@ -134,6 +135,36 @@ namespace EZPZ.UI
                 if (keys != null) foreach (string key in keys) ShowCount.Remove(key);
             }
             if (ShowCount.Count > 50000) ShowCount.Clear();
+        }
+
+        private static void CheckOne(ulong id, PlayerWindows p)
+        {
+            BasePlayer player = p.Player;
+            if (player == null || player.IsDestroyed || !player.IsConnected) { Gone.Add(id); return; }
+            if (!p.Hidden && player.IsDead())
+            {
+                p.Hidden = true;
+                // Copied first: an OnDestroyUI hook may close windows through EzUI.
+                foreach (string name in new List<string>(p.Windows.Keys)) UiPath.Destroy(player, name);
+            }
+            else if (p.Hidden && !player.IsDead() && !player.IsSleeping())
+            {
+                p.Hidden = false;
+                // Copied first: a restore callback may show or close windows.
+                List<KeyValuePair<string, Kept>> windows = new List<KeyValuePair<string, Kept>>(p.Windows);
+                foreach (KeyValuePair<string, Kept> window in windows)
+                {
+                    if (window.Value.Restore != null)
+                    {
+                        try { window.Value.Restore(player); }
+                        catch (Exception ex) { Interface.Oxide.LogException($"[EZPZ] Restoring window {window.Key} after respawn failed", ex); }
+                    }
+                    else
+                    {
+                        UiPath.Add(player, window.Value.Json);
+                    }
+                }
+            }
         }
     }
 
@@ -157,13 +188,13 @@ namespace EZPZ.UI
             if (!ByPlayer.TryGetValue(player.EzId(), out Dictionary<string, BaseContainer> open) || !open.TryGetValue(name, out BaseContainer root)) return;
             open.Remove(name);
             if (open.Count == 0) ByPlayer.Remove(player.EzId());
-            if (EzAnimate.Count(player) == 0 && !EzCountdown.AnyFor(player)) return;
-            foreach (BaseContainer element in root.Elements)
-            {
-                if (element == root || string.IsNullOrEmpty(element.Name)) continue;
-                EzAnimate.Stop(player, element.Name);
-                EzCountdown.Stop(player, element.Name);
-            }
+            bool anims = EzAnimate.Count(player) > 0;
+            bool counts = EzCountdown.AnyFor(player);
+            if (!anims && !counts) return;
+            if (anims)
+                foreach (BaseContainer element in root.Elements)
+                    if (element != root && !string.IsNullOrEmpty(element.Name)) EzAnimate.Stop(player, element.Name);
+            if (counts) EzCountdown.StopWithin(player, root.Elements);
         }
 
         internal static void Prune(HashSet<ulong> connected) => PlayerKeys.Prune(ByPlayer, connected);

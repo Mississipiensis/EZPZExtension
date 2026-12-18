@@ -22,6 +22,7 @@ EzAnimate.Run(player, "count", 1f, t => new[] { EzPatch.Text("count", ((int)(t *
 - **Rotation:** `EzPatch.Rect(name, anchor, offset, degrees)` turns an element around its middle.
 - **Replacing:** the animation id is the element name for the helpers. Running another animation with the same id replaces it.
 - **Stopping:** destroying the element with `EzUI.Destroy` or `DestroyAll` stops its animation.
+- **Owner:** `Run`, `Pulse`, `Spin` and `EzFlipbook.Play` also take your plugin first (`EzAnimate.Spin(this, player, ...)`), so the animation stops when your plugin unloads, even if its UI is left up.
 - **Limits:** at most 20 frames a second, at most 30 seconds for animations that don't loop, and at most 8 at once per player. Starting a ninth replaces the oldest.
 
 Each frame is a small message to that player. That's fine for short effects on a few elements; don't animate large windows continuously.
@@ -46,13 +47,18 @@ string id = EzImages.Store(pngOrJpgBytes);                          // from byte
 A GIF is split into its frames, each frame is stored as an image, and the frames are swapped on a raw image:
 
 ```csharp
-EzImages.LoadGif("https://example.com/spinner.gif", book => _spinner = book);
-
-RawImageContainer.Create("load.icon", "Overlay", Anchor.Center, new Offset(-32f, -32f, 32f, 32f)).WithPNG(_spinner.First);
-EzUI.Show(player, icon);
-_spinner.Play(player, "load.icon");           // loops until stopped or destroyed
-_spinner.Play(player, "load.icon", loops: 2);
+EzImages.LoadGif("https://example.com/spinner.gif", book =>
+{
+    _spinner = book;                              // null if it failed; arrives later, after download and decode
+    if (_spinner == null || player == null || !player.IsConnected) return;
+    var icon = RawImageContainer.Create("load.icon", "Overlay", Anchor.Center, new Offset(-32f, -32f, 32f, 32f)).WithPNG(_spinner.First);
+    EzUI.Show(player, icon);
+    _spinner.Play(player, "load.icon");           // loops until stopped or destroyed
+    // _spinner.Play(player, "load.icon", loops: 2);
+});
 ```
+
+- **Callback:** `_spinner` stays null until the callback runs. Use it only after it is set.
 
 - **Decoding:** it runs in the background, with no image library needed.
 - **Timing:** the GIF's own frame times are kept, up to 20 frames a second.

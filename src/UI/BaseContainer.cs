@@ -118,10 +118,14 @@ namespace EZPZ.UI
         public BaseContainer WithName(string name)
         {
             if (string.IsNullOrEmpty(name)) return this;
-            // Keep any children that were already pointed at the old name.
+            // Keep any children and close buttons that were already pointed at the old name.
             if (Root?.Elements != null)
                 foreach (BaseContainer e in Root.Elements)
+                {
                     if (e != this && e.ParentName == Name) e.ParentName = name;
+                    if (e is ButtonContainer b && b.Close == Name) b.Close = name;
+                }
+            if (this == Root) UnnamedRoot = false;
             Name = name;
             return this;
         }
@@ -277,11 +281,14 @@ namespace EZPZ.UI
             if (layout == null || items == null || create == null) return this;
             layout.RecalculateSize();
             int perPage = Math.Max(1, layout.PerPage);
-            int start = Math.Max(0, page) * perPage;
-            int end = Math.Min(items.Count, start + perPage);
-            for (int i = start; i < end; i++)
+            // long so a huge page number from a player's command cannot overflow into a negative index.
+            long start = (long)Math.Max(0, page) * perPage;
+            if (start >= items.Count) return this;
+            int s = (int)start;
+            int end = (int)Math.Min(items.Count, start + perPage);
+            for (int i = s; i < end; i++)
             {
-                layout.Evaluate(i - start, out Anchor anchor, out Offset offset);
+                layout.Evaluate(i - s, out Anchor anchor, out Offset offset);
                 create(i, items[i], this, anchor, offset);
             }
             return this;

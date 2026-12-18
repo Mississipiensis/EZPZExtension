@@ -23,7 +23,7 @@ EzUI.DestroyAll(player, window);         // every part, children first, for fade
 EzUI.DestroyAll(player, "a.child", "a"); // named parts, in the order given
 ```
 
-Destroying a window forgets its callbacks, so a closed window can't be clicked from the console afterwards. `DestroyAll` matters for fades: the client fades only the element it is told to destroy, so destroying only the root drops its children at once. See [Fades and Toasts](fades-and-toasts.md).
+`EzUI.Destroy` and `DestroyAll` forget the callbacks of the names they are given. A window closed any other way keeps its callbacks until the player leaves. That includes a `CloseOnPress` or `WithClose` button, a plain `CuiHelper.DestroyUi`, and destroying its parent. `DestroyAll` matters for fades: the client fades only the element it is told to destroy, so destroying only the root drops its children at once. See [Fades and Toasts](fades-and-toasts.md).
 
 ## DestroyExisting
 
@@ -50,8 +50,9 @@ ButtonContainer.Create(window, anchor, offset)
 ```
 
 - Each plugin gets one console command, `<plugin>.callback`. The button runs it with the callback's name.
-- A player can only run callbacks from windows they were actually shown, so typing the command in the console does nothing unless that player has the window.
-- Callbacks are dropped when the window is destroyed, replaced with `DestroyExisting`, or the player leaves (checked once a minute).
+- A player can only run callbacks from windows they were actually shown, so typing the command does nothing unless that player was shown the window. A window the client closed on its own can still be run until the window is destroyed through EzUI or the player leaves.
+- Callbacks are dropped when the window is destroyed with `EzUI.Destroy` or `DestroyAll` (by that exact name), replaced with `DestroyExisting`, or the player leaves (checked once a minute). Callbacks that buy, give or change something should check the player's state themselves.
+- Callbacks without a name only last for two shows of their window, so a window shown again and again doesn't pile them up.
 - Names are cleaned to letters, digits, `.`, `_` and `-`, up to 128 characters. An empty name gets a random one.
 - Input fields pass the typed text in `arg.Args[1]` onward.
 
