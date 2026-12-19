@@ -31,7 +31,19 @@ EzUI.Update(player, EzPatch.Lines("stats", newText, 3));
 
 ## Crisp Text on First Open
 
-Text in a window opened by a chat command can look soft, because the chat box is closing as the window appears. `RedrawOnce` sends the window once more a moment later, which renders it crisp:
+Text drawn while the game's UI is still settling (the chat box closing, a menu opening) can look soft until something changes it. EZPZ handles this for you: 0.3 s after a window is first shown with `EzUI.Show`, each of its texts is changed once in a way that draws nothing, then set back. Both are in-place updates, so nothing flashes and windows shown under it are left alone.
+
+- It runs when a window opens. Showing a window that is already open again (a HUD that refreshes) never repeats it.
+- It is skipped for texts the plugin changes with `EzUI.Update` first, for input fields, countdowns and texts that fade in, and when the window is shown again or closed before it runs.
+- Turn it off for a window with `NoAutoRedraw()`:
+
+```csharp
+window.NoAutoRedraw();
+```
+
+Windows sent as ready-made JSON with `EzUI.Send` (templates, memoized windows) don't get it.
+
+`RedrawOnce` is the older, heavier way: it sends the whole window once more a moment later. A window with `RedrawOnce` skips the automatic redraw.
 
 ```csharp
 window.RedrawOnce();       // 0.3 s later

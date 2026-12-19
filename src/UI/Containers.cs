@@ -268,6 +268,20 @@ namespace EZPZ.UI
 
         internal override bool WritesGraphic => !(SplitText() is string[] lines) || (lines.Length == 1 && SplitCount == 0);
 
+        // The text elements this draws on the client, with their text: itself, or its lines when split.
+        internal void AddDrawnText(List<KeyValuePair<string, string>> into)
+        {
+            if (Countdown != null) return;
+            if (WritesGraphic)
+            {
+                if (!string.IsNullOrEmpty(Text)) into.Add(new KeyValuePair<string, string>(Name, Text));
+                return;
+            }
+            string[] lines = SplitText();
+            for (int i = 0; i < lines.Length; i++)
+                if (!string.IsNullOrEmpty(lines[i])) into.Add(new KeyValuePair<string, string>(Name + ".line" + i, lines[i]));
+        }
+
         internal override void WriteAfter(Json json)
         {
             if (WritesGraphic) return;

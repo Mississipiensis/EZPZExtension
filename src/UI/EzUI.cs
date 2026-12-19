@@ -56,6 +56,7 @@ namespace EZPZ.UI
             CommandCallbackHandler.PruneIfDue();
             if (!UiPath.Add(player, json)) return false;
             OpenWindows.Shown(player, root);
+            AutoRedraw.Shown(player, root);
             UiDebug.Record(player, root.Name, json.Length);
             UiStats.Shown(root.Name, json.Length);
             Shown(player, root, registerCallbacks);
@@ -118,7 +119,9 @@ namespace EZPZ.UI
                 Interface.Oxide.NextTick(() => Send(player, json));
                 return true;
             }
-            return UiPath.Add(player, json);
+            if (!UiPath.Add(player, json)) return false;
+            AutoRedraw.Sent(player, json);
+            return true;
         }
 
         // Sends the same JSON to each player. Returns how many got it.
@@ -133,7 +136,11 @@ namespace EZPZ.UI
             }
             int sent = 0;
             foreach (BasePlayer player in players)
-                if (UiPath.Add(player, json)) sent++;
+            {
+                if (!UiPath.Add(player, json)) continue;
+                AutoRedraw.Sent(player, json);
+                sent++;
+            }
             return sent;
         }
 
@@ -148,9 +155,11 @@ namespace EZPZ.UI
                 return true;
             }
             string json = EzPatch.ToJson(EzPatch.AnyScalable(patches) ? EzScale.Of(player) : 1f, patches);
-            bool sent = Send(player, json);
-            if (sent) UiStats.Updated(patches[0]?.Name, json.Length, 1);
-            return sent;
+            bool sent = UiPath.Add(player, json);
+            if (!sent) return false;
+            AutoRedraw.Patched(player, patches);
+            UiStats.Updated(patches[0]?.Name, json.Length, 1);
+            return true;
         }
 
         public static int Update(IEnumerable<BasePlayer> players, params EzPatch[] patches)
@@ -172,14 +181,21 @@ namespace EZPZ.UI
                     if (player?.net?.connection == null) continue;
                     float scale = EzScale.Of(player);
                     if (!bySize.TryGetValue(scale, out string own)) bySize[scale] = own = EzPatch.ToJson(scale, patches);
-                    if (!Send(player, own)) continue;
+                    if (!UiPath.Add(player, own)) continue;
+                    AutoRedraw.Patched(player, patches);
                     count++;
                     UiStats.Updated(patches[0]?.Name, own.Length, 1);
                 }
                 return count;
             }
             string json = EzPatch.ToJson(patches);
-            int sent = Send(players, json);
+            int sent = 0;
+            foreach (BasePlayer player in players)
+            {
+                if (!UiPath.Add(player, json)) continue;
+                AutoRedraw.Patched(player, patches);
+                sent++;
+            }
             if (sent > 0) UiStats.Updated(patches[0]?.Name, json.Length, sent);
             return sent;
         }

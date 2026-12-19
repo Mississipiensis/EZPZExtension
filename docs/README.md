@@ -13,7 +13,7 @@ EZPZExtension is an extension DLL for Rust servers on Oxide and Carbon. Once it 
 | [Windows](windows.md) | Containers, anchors and offsets, layers, styles, prefabs, layouts, paging, scroll lists, tooltips |
 | [Showing and Closing](showing-and-closing.md) | `EzUI.Show`, `Destroy`, `DestroyAll`, `Send`, callbacks, threads, hooks |
 | [Updating in Place](updating-in-place.md) | `EzPatch` and `EzUI.Update`, tabs that never redraw (`EzTabs`) |
-| [Text](text.md) | Fonts, sizes, line breaks with `SplitLines`, crisp text with `RedrawOnce`, the short-box warning |
+| [Text](text.md) | Fonts, sizes, line breaks with `SplitLines`, crisp text on first open, the short-box warning |
 | [HUD](hud.md) | Placing UI next to the game's HUD with `EzHud`, the belt slot look, hiding on death |
 | [Fades and Toasts](fades-and-toasts.md) | `EzFade`, `DestroyAll`, the game's toasts with `EzToast` |
 | [Templates](templates.md) | Building a window once and filling in `%TOKENS%` per player |

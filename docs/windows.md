@@ -21,7 +21,7 @@ TextContainer.Create(window, anchor, offset);                 // a child of a co
 
 A container created under a parent name is its own root, so show it with its own `EzUI.Show`. Children get a generated name (16 hex characters) unless you call `WithName`. Give fixed names to anything you will patch or destroy later.
 
-Shared settings on every container: `WithName`, `WithParent`, `WithAnchor`, `WithOffset`, `WithFadeOut`, `WithFade`, `DestroyExisting`, `NeedsCursor`, `NeedsKeyboard`, `WithOutline`, `WithCountdown`, `HideOnDeath`, `RedrawOnce`, `WithChildren`.
+Shared settings on every container: `WithName`, `WithParent`, `WithAnchor`, `WithOffset`, `WithFadeOut`, `WithFade`, `DestroyExisting`, `NeedsCursor`, `NeedsKeyboard`, `WithOutline`, `WithCountdown`, `HideOnDeath`, `RedrawOnce`, `NoAutoRedraw`, `WithChildren`.
 
 ## Anchors and Offsets
 

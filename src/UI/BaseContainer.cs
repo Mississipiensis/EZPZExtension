@@ -190,9 +190,18 @@ namespace EZPZ.UI
             return this;
         }
 
+        // Turns off the automatic text redraw for this window (see Text in the docs): a moment after a
+        // window is first shown, its text is touched once so it renders crisp. Call it on the window.
+        public BaseContainer NoAutoRedraw()
+        {
+            if (Root != null) Root.NoRedraw = true;
+            return this;
+        }
+
         internal bool KeepOnDeath;
         internal Action<BasePlayer> OnRestore;
         internal float RedrawDelay;
+        internal bool NoRedraw;
 
         internal void WriteFadeIn(Json json, float own)
         {

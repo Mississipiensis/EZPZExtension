@@ -50,6 +50,7 @@ namespace EZPZ.UI
             // Also when the window isn't HideOnDeath: this cancels a pending RedrawOnce. Counted on rather
             // than removed, so a window shown again within the delay never matches the old redraw.
             Bump(player, name);
+            AutoRedraw.Forget(player, name);
             if (Players.Count == 0) return;
             ulong id = player.EzId();
             if (!Players.TryGetValue(id, out PlayerWindows p)) return;
@@ -246,6 +247,7 @@ namespace EZPZ.UI
             EzVitals.Prune(connected);
             UiDebug.Prune(connected);
             OpenWindows.Prune(connected);
+            AutoRedraw.Prune(connected);
         }
     }
 

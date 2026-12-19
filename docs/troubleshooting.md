@@ -13,7 +13,7 @@
 
 ## Text Is Blurry
 
-- **Opened from chat:** use `RedrawOnce()`.
+- **Soft on first open:** EZPZ redraws text once after a window is first shown with `EzUI.Show` ([Text](text.md)). A window sent with `EzUI.Send` doesn't get this; show it with `EzUI.Show`, or use `RedrawOnce()`.
 - **Half units:** use whole-number offsets, and keep text boxes an even height.
 
 ## Buttons Don't Respond
@@ -41,7 +41,7 @@ It's anchored with fractions. Hang it from a screen edge with `EzHud` ([HUD](hud
 | `Config file ... could not be read, so the defaults are used` | A typo in a config; the bad file is kept as `.json.bad` |
 | `The phrase "..." doesn't match its N argument(s)` | A lang placeholder like `{1}` has no value |
 | `UI callback '...' failed` | The plugin's callback threw; the stack trace follows |
-| `This host has no timer library EZPZ can use` | `HideOnDeath`, `RedrawOnce` and self-closing toasts are off on this host |
+| `This host has no timer library EZPZ can use` | `HideOnDeath`, `RedrawOnce`, the automatic text redraw and self-closing toasts are off on this host |
 | `This host's ... library has no ... that fits` | A host whose lang or permission library has a shape EZPZ doesn't know |
 
 ## Seeing What a Player Has
